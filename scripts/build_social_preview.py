@@ -31,7 +31,11 @@ FONT_CANDIDATES = {
     "regular": ["segoeui.ttf", "DejaVuSans.ttf", "arial.ttf"],
     "semibold": ["seguisb.ttf", "DejaVuSans-Bold.ttf", "arialbd.ttf"],
 }
-FONT_DIRS = [Path("C:/Windows/Fonts"), Path("/System/Library/Fonts"), Path("/usr/share/fonts/truetype/dejavu")]
+FONT_DIRS = [
+    Path("C:/Windows/Fonts"),
+    Path("/System/Library/Fonts"),
+    Path("/usr/share/fonts/truetype/dejavu"),
+]
 
 
 def load_font(kind: str, size: int) -> ImageFont.FreeTypeFont:
@@ -48,12 +52,19 @@ def vertical_gradient(size: tuple[int, int]) -> Image.Image:
     draw = ImageDraw.Draw(image)
     for y in range(size[1]):
         t = y / max(size[1] - 1, 1)
-        color = tuple(round(a + (b - a) * t) for a, b in zip(BG_TOP, BG_BOTTOM))
+        color = tuple(round(a + (b - a) * t) for a, b in zip(BG_TOP, BG_BOTTOM, strict=False))
         draw.line([(0, y), (size[0], y)], fill=color)
     return image
 
 
-def draw_tracked(draw: ImageDraw.ImageDraw, xy: tuple[int, int], text: str, font, fill, tracking: int) -> int:
+def draw_tracked(
+    draw: ImageDraw.ImageDraw,
+    xy: tuple[int, int],
+    text: str,
+    font,
+    fill,
+    tracking: int,
+) -> int:
     x, y = xy
     for char in text:
         draw.text((x, y), char, font=font, fill=fill)
@@ -121,7 +132,8 @@ def main() -> None:
         x += chip_width + 12
 
     footer_font = load_font("regular", 20)
-    draw.text((left, 548), "MIT  ·  Python 3.10+  ·  Windows / Linux / macOS", font=footer_font, fill=MUTED)
+    footer = "MIT  ·  Python 3.10+  ·  Windows / Linux / macOS"
+    draw.text((left, 548), footer, font=footer_font, fill=MUTED)
 
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     image.convert("RGB").save(OUTPUT, format="PNG", optimize=True)
