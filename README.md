@@ -35,6 +35,8 @@ Poseidon is the deterministic execution engine for the **[Keel Nav](https://gith
 
 ## Quickstart
 
+Poseidon can run every phase through Claude Code, Codex or OpenCode, reusing the plan or provider you already have. It does not need its own API key.
+
 ```bash
 # 1. Install (Python 3.10+, uv recommended)
 uv tool install poseidon-agent
@@ -44,12 +46,14 @@ uv tool install poseidon-agent
 # 2. Navigate to your project (must have .meta-skills/ with phase templates)
 cd my-project
 
-# 3. Create config.yaml with the interactive wizard
+# 3. Choose your executor once
 poseidon config init
-# Choose planner, coder, and reviewer models:
-# NVIDIA NIM suggestions (Kimi, Nemotron, Mistral) or a custom identifier
+#   Claude Code → uses your Claude subscription
+#   Codex       → uses your ChatGPT subscription
+#   OpenCode    → uses your configured provider
+#   API key     → LiteLLM (NVIDIA NIM, OpenAI, Anthropic...)
 
-# 4. Verify your environment
+# 4. Verify that the CLI is installed and authenticated
 poseidon doctor
 
 # 5. Run the interactive wizard
@@ -59,7 +63,23 @@ poseidon run -i
 # That's it! Check generated artifacts in specs/
 ```
 
-**No config?** Poseidon ships with built-in NVIDIA NIM defaults: `uv tool install poseidon-agent` → `cd your-project` → `poseidon run -i`. Run `poseidon models list` to see the active phase → model routing.
+**No config, one-off run?** Pass the executor directly:
+
+```bash
+poseidon run --phase 1a --executor claude-code
+poseidon run --phase 1a --executor codex
+poseidon run --phase 1a --executor opencode
+```
+
+Each local executor reuses the login and configuration of its own CLI (`claude`, `codex`, `opencode`), so your existing plan or provider covers inference.
+
+**Prefer an API key?** Pick **"API key via LiteLLM"** in the wizard, then set a provider key in `.env`:
+
+```dotenv
+NVIDIA_NIM_API_KEY=...
+```
+
+`poseidon models list` shows the active phase → model routing. The API path supports 100+ providers through LiteLLM.
 
 > The `.meta-skills/` directory holds the phase templates Poseidon resolves against your project. They are defined by [Keel Nav](https://github.com/MrErov/keel-nav), and **this repository ships a complete copy**, so you can clone it and run `poseidon status` immediately to see all six phases as `ready`.
 
@@ -124,7 +144,8 @@ graph LR
 
 - Python 3.10+
 - [uv](https://docs.astral.sh/uv/) (recommended) or `pip`
-- An NVIDIA NIM API key, or a local CLI (Claude Code, Codex, OpenCode)
+- An AI coding subscription with one CLI installed: [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://github.com/openai/codex) or [OpenCode](https://opencode.ai)
+- Or, if you prefer pay-per-token: an API key for LiteLLM (NVIDIA NIM, OpenAI, Anthropic...)
 
 ### Install from source
 
@@ -137,7 +158,9 @@ uv pip install -e .
 
 ### Credentials
 
-Create a `.env` file with your NVIDIA NIM credential (Graphify is optional):
+**Subscription executors need no key.** Poseidon shells out to `claude`, `codex` or `opencode`, and each CLI uses the login and plan you already have.
+
+Only the API executor needs a key. Create a `.env` file with your provider credential (Graphify is optional):
 
 ```dotenv
 NVIDIA_NIM_API_KEY=...
@@ -170,12 +193,18 @@ The one-file executables are written to `dist/`.
 
 ## Usage
 
-Run Poseidon from the project root containing `.meta-skills/`:
+Run Poseidon from the project root containing `.meta-skills/`. These examples use your existing subscription:
 
 ```bash
-poseidon run --phase 00-context-bootstrap --model nvidia_nim/<available-model>
-poseidon run --phase 1a --spec specs/US-001.md --context docs/context/api.md --model nvidia_nim/<available-model>
-poseidon run --phase 1b --spec specs/US-001.md --context docs/context/api.md --model nvidia_nim/<available-model>
+poseidon run --phase 00-context-bootstrap --executor claude-code
+poseidon run --phase 1a --spec specs/US-001.md --context docs/context/api.md --executor claude-code
+poseidon run --phase 1b --spec specs/US-001.md --context docs/context/api.md --executor codex
+```
+
+With the API executor, pass a LiteLLM model instead:
+
+```bash
+poseidon run --phase 1a --spec specs/US-001.md --model nvidia_nim/<available-model>
 ```
 
 ### Smart defaults & interactive wizard
@@ -194,13 +223,13 @@ poseidon run --phase 1b
 ### Power-user commands
 
 ```bash
-# Environment health: .meta-skills, config.yaml, hc in PATH, API keys
+# Environment health: .meta-skills, config.yaml, your executor, API keys
 poseidon doctor
 
 # Model routing: see which model handles each phase
 poseidon models list
 
-# Reconfigure planner/coder/reviewer models interactively
+# Reconfigure executor (Claude Code/Codex/OpenCode/API) and models interactively
 poseidon config init
 
 # MCP registry: see every MCP server across your agents

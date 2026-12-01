@@ -410,3 +410,82 @@ def test_doctor_command_reports_invalid_config(tmp_path: Path, monkeypatch) -> N
     assert result.exit_code == 1, result.output
     assert "❌" in result.output
     assert "Invalid:" in result.output
+
+
+def _doctor_workspace(tmp_path: Path, executor: str) -> None:
+    skills_dir = tmp_path / ".meta-skills"
+    skills_dir.mkdir()
+    (skills_dir / "00-context-bootstrap.md").write_text("Bootstrap", encoding="utf-8")
+    (tmp_path / "config.yaml").write_text(
+        "version: 2\n"
+        "default_role: tester\n"
+        "roles:\n"
+        "  tester:\n"
+        f"    executor: {executor}\n",
+        encoding="utf-8",
+    )
+
+
+def test_doctor_local_executor_ready_without_api_key(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A configured subscription CLI satisfies doctor without any API key."""
+    monkeypatch.chdir(tmp_path)
+    _doctor_workspace(tmp_path, "claude-code")
+    monkeypatch.delenv("NVIDIA_NIM_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    # The repository has a local .env; keep this check hermetic.
+    monkeypatch.setattr("poseidon.main.load_dotenv", lambda *args, **kwargs: False)
+
+    def fake_which(name: str) -> str | None:
+        return "C:/tools/claude.exe" if name == "claude" else None
+
+    monkeypatch.setattr("poseidon.main.shutil.which", fake_which)
+
+    result = cli.invoke(app, ["doctor"])
+
+    assert result.exit_code == 0, result.output
+    assert "Claude Code" in result.output
+    assert "ready for Poseidon" in result.output
+    assert "NVIDIA NIM API Key" in result.output
+    assert "not needed" in result.output
+
+
+def test_doctor_runtime_herdr_requires_hc(tmp_path: Path, monkeypatch) -> None:
+    """`runtime: herdr` overrides `executor`, so doctor must check hc."""
+    monkeypatch.chdir(tmp_path)
+    skills_dir = tmp_path / ".meta-skills"
+    skills_dir.mkdir()
+    (skills_dir / "00-context-bootstrap.md").write_text("Bootstrap", encoding="utf-8")
+    (tmp_path / "config.yaml").write_text(
+        "version: 2\n"
+        "default_role: tester\n"
+        "roles:\n"
+        "  tester:\n"
+        "    executor: opencode\n"
+        "    runtime: herdr\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("poseidon.main.shutil.which", lambda name: None)
+
+    result = cli.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1, result.output
+    assert "hc (Herdr CLI)" in result.output
+    assert "executor=herdr" in result.output
+    assert "OpenCode CLI" not in result.output
+
+
+def test_doctor_missing_local_executor_fails(tmp_path: Path, monkeypatch) -> None:
+    """A configured CLI that is not installed must fail doctor."""
+    monkeypatch.chdir(tmp_path)
+    _doctor_workspace(tmp_path, "codex")
+    monkeypatch.setattr("poseidon.main.shutil.which", lambda name: None)
+
+    result = cli.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1, result.output
+    assert "Codex CLI" in result.output
+    assert "not found" in result.output
+    assert "POSEIDON_CODEX_BIN" in result.output

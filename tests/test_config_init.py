@@ -31,7 +31,7 @@ def test_config_init_creates_complete_config(tmp_path: Path, monkeypatch) -> Non
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         "poseidon.main.questionary.select",
-        _select_answers([PLANNER, CODER, REVIEWER]),
+        _select_answers(["api", PLANNER, CODER, REVIEWER]),
     )
 
     result = cli.invoke(app, ["config", "init"])
@@ -58,6 +58,72 @@ def test_config_init_creates_complete_config(tmp_path: Path, monkeypatch) -> Non
     assert "poseidon doctor" in result.output
 
 
+def test_config_init_claude_code_uses_subscription(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "poseidon.main.questionary.select",
+        _select_answers(["claude-code"]),
+    )
+
+    result = cli.invoke(app, ["config", "init"])
+
+    assert result.exit_code == 0, result.output
+    data = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
+    assert data["roles"]["architect"]["executor"] == "claude-code"
+    assert data["roles"]["tester"]["executor"] == "claude-code"
+    # The wizard must not ask for LiteLLM models when a local CLI runs the phases.
+    assert "model" not in data["roles"]["architect"]
+    resolved = ConfigManager(tmp_path / "config.yaml").resolve("2")
+    assert resolved.executor == "claude-code"
+    assert resolved.model is None
+    normalized = " ".join(result.output.split())
+    assert "Claude subscription" in normalized
+    assert "NVIDIA NIM" not in normalized
+
+
+def test_config_init_codex_uses_chatgpt_subscription(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "poseidon.main.questionary.select",
+        _select_answers(["codex"]),
+    )
+
+    result = cli.invoke(app, ["config", "init"])
+
+    assert result.exit_code == 0, result.output
+    data = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
+    assert data["roles"]["tester"]["executor"] == "codex"
+    assert "ChatGPT subscription" in " ".join(result.output.split())
+
+
+def test_config_init_remembers_existing_local_executor(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.yaml").write_text(
+        "version: 2\n"
+        "default_role: tester\n"
+        "roles:\n"
+        "  tester:\n"
+        "    executor: codex\n",
+        encoding="utf-8",
+    )
+    seen_defaults: list[str] = []
+
+    def fake_select(prompt, choices=None, default=None):
+        seen_defaults.append(default)
+        return SimpleNamespace(ask=lambda: default)
+
+    monkeypatch.setattr("poseidon.main.questionary.select", fake_select)
+
+    result = cli.invoke(app, ["config", "init", "--force"])
+
+    assert result.exit_code == 0, result.output
+    assert seen_defaults == ["codex"]
+    data = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
+    assert data["roles"]["tester"]["executor"] == "codex"
+
+
 def test_config_init_seeds_defaults_from_existing_config(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -68,7 +134,7 @@ def test_config_init_seeds_defaults_from_existing_config(
 default_role: tester
 roles:
   tester:
-    executor: codex
+    executor: api
 phase_roles:
   0: tester
 herdr:
@@ -94,20 +160,77 @@ model_routing:
     result = cli.invoke(app, ["config", "init", "--force"])
 
     assert result.exit_code == 0, result.output
-    assert seen_defaults == ["custom/planner", "custom/coder", "custom/reviewer"]
+    assert seen_defaults == ["api", "custom/planner", "custom/coder", "custom/reviewer"]
 
     data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    assert data["roles"]["tester"]["executor"] == "codex"
+    assert data["roles"]["tester"]["executor"] == "api"
     assert data["phase_roles"] == {0: "tester"}
     assert data["herdr"]["wait_timeout_seconds"] == 123
     assert data["model_routing"]["default"] == "custom/default"
+
+
+def test_config_init_switching_to_local_executor_drops_api_models(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.yaml").write_text(
+        "version: 2\n"
+        "default_role: tester\n"
+        "roles:\n"
+        "  architect:\n"
+        "    executor: api\n"
+        "    model: nvidia_nim/some-model\n"
+        "  tester:\n"
+        "    executor: api\n"
+        "    model: nvidia_nim/another-model\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "poseidon.main.questionary.select",
+        _select_answers(["claude-code"]),
+    )
+
+    result = cli.invoke(app, ["config", "init", "--force"])
+
+    assert result.exit_code == 0, result.output
+    data = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
+    assert data["roles"]["architect"] == {"executor": "claude-code"}
+    assert data["roles"]["tester"] == {"executor": "claude-code"}
+
+
+def test_config_init_switching_to_api_drops_herdr_runtime(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.yaml").write_text(
+        "version: 2\n"
+        "default_role: tester\n"
+        "roles:\n"
+        "  tester:\n"
+        "    executor: opencode\n"
+        "    runtime: herdr\n"
+        "    name_prefix: poseidon-tester\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "poseidon.main.questionary.select",
+        _select_answers(["api", PLANNER, CODER, REVIEWER]),
+    )
+
+    result = cli.invoke(app, ["config", "init", "--force"])
+
+    assert result.exit_code == 0, result.output
+    data = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
+    assert data["roles"]["tester"]["executor"] == "api"
+    assert "runtime" not in data["roles"]["tester"]
+    assert data["roles"]["tester"]["name_prefix"] == "poseidon-tester"
 
 
 def test_config_init_accepts_custom_model(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         "poseidon.main.questionary.select",
-        _select_answers([_CUSTOM_MODEL, CODER, REVIEWER]),
+        _select_answers(["api", _CUSTOM_MODEL, CODER, REVIEWER]),
     )
     monkeypatch.setattr(
         "poseidon.main.questionary.text",

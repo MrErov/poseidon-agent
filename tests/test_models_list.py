@@ -56,6 +56,29 @@ model_routing:
     assert "Source: config.yaml" in result.output
 
 
+def test_models_list_notes_when_local_cli_runs_phases(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("COLUMNS", "240")
+    (tmp_path / "config.yaml").write_text(
+        """version: 2
+default_role: tester
+roles:
+  tester:
+    executor: claude-code
+""",
+        encoding="utf-8",
+    )
+
+    result = cli.invoke(app, ["models", "list"])
+
+    assert result.exit_code == 0, result.output
+    assert "Executors:" in result.output
+    assert "Claude Code" in result.output
+    assert "only applies to the API executor" in " ".join(result.output.split())
+
+
 def test_models_list_reports_invalid_config(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / "config.yaml").write_text("unknown_key: true\n", encoding="utf-8")

@@ -60,6 +60,32 @@ _MODEL_SUGGESTIONS: tuple[tuple[str, str], ...] = (
 )
 _CUSTOM_MODEL = "__custom__"
 
+# Onboarding order: most people already pay for one of these subscriptions.
+_EXECUTOR_CHOICES: tuple[tuple[str, str], ...] = (
+    ("Claude Code — uses your Claude subscription", "claude-code"),
+    ("Codex — uses your ChatGPT subscription", "codex"),
+    ("OpenCode — uses your configured provider", "opencode"),
+    ("API key via LiteLLM — NVIDIA NIM, OpenAI, Anthropic...", "api"),
+)
+_LOCAL_EXECUTORS = {"claude-code", "codex", "opencode"}
+_EXECUTOR_LABELS = {
+    "api": "LiteLLM API",
+    "claude-code": "Claude Code",
+    "codex": "Codex",
+    "opencode": "OpenCode",
+    "herdr": "Herdr",
+}
+_LOCAL_EXECUTOR_BINARIES = {
+    "claude-code": "claude",
+    "codex": "codex",
+    "opencode": "opencode",
+}
+_LOCAL_EXECUTOR_ENV_VARS = {
+    "claude-code": "POSEIDON_CLAUDE_CODE_BIN",
+    "codex": "POSEIDON_CODEX_BIN",
+    "opencode": "POSEIDON_OPENCODE_BIN",
+}
+
 
 # MCP command group
 mcp_app = typer.Typer(
@@ -181,7 +207,7 @@ def config_init(
         ),
     ] = False,
 ) -> None:
-    """Create config.yaml through an interactive model-routing wizard."""
+    """Create config.yaml by choosing an executor and, if needed, models."""
     _configure_utf8_output()
     target = Path(path) if path is not None else get_working_dir() / "config.yaml"
 
@@ -210,18 +236,34 @@ def config_init(
     console.print("[bold cyan]🔱 Poseidon configuration wizard[/bold cyan]")
     console.print(f"Writing to [bold]{_display_path(target)}[/bold]\n")
 
-    planner = _prompt_model("Planner (phases 0, 1a, 3, 4)", routing.planner)
-    coder = _prompt_model("Coder (phase 2)", routing.coder)
-    reviewer = _prompt_model("Reviewer (phase 1b)", routing.reviewer)
+    executor = _prompt_executor(_current_executor(existing))
 
     config = create_default_config(existing)
-    configured_default = (existing.get("model_routing") or {}).get("default")
-    config["model_routing"] = {
-        "planner": planner,
-        "coder": coder,
-        "reviewer": reviewer,
-        "default": configured_default or coder,
-    }
+    config["roles"] = _bind_roles_to_executor(config.get("roles") or {}, executor)
+
+    table = Table(show_header=True, header_style="bold cyan", box=None)
+    table.add_column("Role", style="bold")
+    table.add_column("Executor", style="yellow")
+    table.add_column("Model", style="green")
+
+    if executor == "api":
+        planner = _prompt_model("Planner (phases 0, 1a, 3, 4)", routing.planner)
+        coder = _prompt_model("Coder (phase 2)", routing.coder)
+        reviewer = _prompt_model("Reviewer (phase 1b)", routing.reviewer)
+        configured_default = (existing.get("model_routing") or {}).get("default")
+        config["model_routing"] = {
+            "planner": planner,
+            "coder": coder,
+            "reviewer": reviewer,
+            "default": configured_default or coder,
+        }
+        table.add_row("planner", "api", planner)
+        table.add_row("coder", "api", coder)
+        table.add_row("reviewer", "api", reviewer)
+        table.add_row("default", "api", config["model_routing"]["default"])
+    else:
+        for role, settings in config["roles"].items():
+            table.add_row(role, settings["executor"], "(CLI default)")
 
     try:
         saved = save_config(config, target)
@@ -232,18 +274,34 @@ def config_init(
         raise typer.Exit(code=1) from None
 
     console.print()
-    table = Table(show_header=True, header_style="bold cyan", box=None)
-    table.add_column("Role", style="bold")
-    table.add_column("Model", style="green")
-    table.add_row("planner", planner)
-    table.add_row("coder", coder)
-    table.add_row("reviewer", reviewer)
-    table.add_row("default", config["model_routing"]["default"])
     console.print(table)
     console.print(
         f"\n[green]✅ config.yaml created successfully at "
         f"{_display_path(saved)}![/green]"
     )
+
+    if executor == "api":
+        console.print(
+            "Set [bold]NVIDIA_NIM_API_KEY[/bold] (or another provider key) "
+            "in your environment or a [bold].env[/bold] file."
+        )
+    else:
+        label = _EXECUTOR_LABELS[executor]
+        binary = _LOCAL_EXECUTOR_BINARIES[executor]
+        plan = {
+            "claude-code": "your existing Claude subscription",
+            "codex": "your existing ChatGPT subscription",
+            "opencode": "the provider already configured in OpenCode",
+        }[executor]
+        console.print(
+            f"Poseidon will call [bold]{label}[/bold], so phases run on {plan} "
+            "without a separate Poseidon API key."
+        )
+        console.print(
+            f"Make sure [bold]{binary}[/bold] is installed and logged in "
+            f"(override the binary with [bold]{_LOCAL_EXECUTOR_ENV_VARS[executor]}[/bold])."
+        )
+
     console.print("Run [bold]poseidon doctor[/bold] to verify your setup.")
 
 
@@ -280,6 +338,15 @@ def models_list() -> None:
 
     if manager.config_path.is_file():
         console.print(f"[dim]Source: {_display_path(manager.config_path)}[/dim]")
+        roles = manager.load().get("roles") or {}
+        executors = sorted({_effective_executor(settings) for settings in roles.values()})
+        if executors and executors != ["api"]:
+            labels = ", ".join(_EXECUTOR_LABELS.get(name, name) for name in executors)
+            console.print(
+                f"[yellow]Executors:[/yellow] {labels}. "
+                "Local CLIs choose their own model, so `model_routing` only "
+                "applies to the API executor."
+            )
     else:
         console.print(
             "[dim]No config.yaml found; showing built-in defaults. "
@@ -335,6 +402,66 @@ def _ask_question(question) -> object:
         error_console.print("[yellow]Cancelled.[/yellow]")
         raise typer.Exit(code=1)
     return answer
+
+
+def _current_executor(existing: dict[str, Any]) -> str:
+    """Return the executor already configured for the default role, if any."""
+    roles = existing.get("roles") or {}
+    default_role = existing.get("default_role")
+    ordered = list(roles)
+    if default_role in roles:
+        ordered.insert(0, ordered.pop(ordered.index(default_role)))
+    for role_name in ordered:
+        settings = roles.get(role_name) or {}
+        executor = settings.get("executor")
+        if executor in _EXECUTOR_LABELS:
+            return str(executor)
+    return "api"
+
+
+def _effective_executor(settings: dict[str, Any] | None) -> str:
+    """Mirror ConfigManager.resolve: ``runtime`` overrides ``executor``."""
+    data = settings or {}
+    return str(data.get("runtime") or data.get("executor") or "api")
+
+
+def _prompt_executor(current: str) -> str:
+    """Ask how phases should run, defaulting to the configured executor."""
+    choices = [
+        questionary.Choice(title=label, value=value)
+        for label, value in _EXECUTOR_CHOICES
+    ]
+    return str(
+        _ask_question(
+            questionary.select(
+                "How should Poseidon run the phases?",
+                choices=choices,
+                default=current,
+            )
+        )
+    )
+
+
+def _bind_roles_to_executor(
+    roles: dict[str, Any], executor: str
+) -> dict[str, Any]:
+    """Point every role at ``executor`` and drop settings that cannot apply.
+
+    API model identifiers (for example ``nvidia_nim/...``) must not leak into a
+    local CLI command, and herdr-specific keys would silently change behaviour.
+    """
+    bound: dict[str, Any] = {}
+    for role_name, settings in roles.items():
+        role_settings = dict(settings or {})
+        role_settings["executor"] = executor
+        # `runtime` wins over `executor` in ConfigManager.resolve, so a stale
+        # `runtime: herdr` would silently override the choice made here.
+        for key in ("runtime", "agent", "herdr"):
+            role_settings.pop(key, None)
+        if executor != "api":
+            role_settings.pop("model", None)
+        bound[role_name] = role_settings
+    return bound
 
 
 def _prompt_model(role_label: str, current: str) -> str:
@@ -711,10 +838,15 @@ def doctor_command() -> None:
 
     # 3. config.yaml
     config_path = working_dir / "config.yaml"
+    configured_executors: set[str] = set()
     if config_path.is_file():
         try:
             cm = ConfigManager(config_path)
-            _ = cm.default_role  # triggers validation
+            data = cm.load()
+            roles = data.get("roles") or {}
+            configured_executors = {
+                _effective_executor(settings) for settings in roles.values()
+            }
             table.add_row(
                 "config.yaml",
                 "[green]✅[/green]",
@@ -731,43 +863,85 @@ def doctor_command() -> None:
         table.add_row(
             "config.yaml",
             "[yellow]⚠️[/yellow]",
-            "Not found (will use defaults)",
+            "Not found (will use API executor defaults)",
         )
 
-    # 4. Herdr CLI (hc)
+    if not configured_executors:
+        configured_executors = {"api"}
+
+    # 4. Herdr CLI (hc) — only required when a role uses the herdr executor.
     hc_path = shutil.which("hc")
+    hc_required = "herdr" in configured_executors
     if hc_path:
         table.add_row(
             "hc (Herdr CLI)",
             "[green]✅[/green]",
             f"Found at {hc_path}",
         )
-    else:
+    elif hc_required:
         table.add_row(
             "hc (Herdr CLI)",
             "[red]❌[/red]",
-            "Not in PATH (required for --executor herdr)",
+            "Not in PATH but a role uses executor=herdr",
         )
         all_ok = False
+    else:
+        table.add_row(
+            "hc (Herdr CLI)",
+            "[dim]ℹ️[/dim]",
+            "Optional — only needed for executor=herdr",
+        )
 
-    # 5. API Keys
+    # 5. Local subscription CLIs configured in config.yaml
+    for executor in sorted(configured_executors & _LOCAL_EXECUTORS):
+        label = _EXECUTOR_LABELS[executor]
+        binary = _LOCAL_EXECUTOR_BINARIES[executor]
+        env_var = _LOCAL_EXECUTOR_ENV_VARS[executor]
+        executable = os.environ.get(env_var, "").strip() or shutil.which(binary)
+        if executable:
+            table.add_row(
+                f"{label} CLI",
+                "[green]✅[/green]",
+                f"Found at {executable}",
+            )
+        else:
+            table.add_row(
+                f"{label} CLI",
+                "[red]❌[/red]",
+                f"'{binary}' not found in PATH. Install it or set {env_var}.",
+            )
+            all_ok = False
+
+    # 6. API Keys — required only when a role uses the API executor.
     api_keys = {
         "NVIDIA_NIM_API_KEY": "NVIDIA NIM",
         "OPENAI_API_KEY": "OpenAI",
         "ANTHROPIC_API_KEY": "Anthropic",
     }
+    api_required = "api" in configured_executors
+    local_executors = sorted(configured_executors & _LOCAL_EXECUTORS)
+    local_label = " / ".join(_EXECUTOR_LABELS[name] for name in local_executors)
     for env_var, label in api_keys.items():
         if os.environ.get(env_var):
+            detail = f"{env_var} is set"
+            if not api_required:
+                detail += f" (not needed with {local_label})"
             table.add_row(
                 f"{label} API Key",
-                "[green]✅[/green]",
-                f"{env_var} is set",
+                "[green]✅[/green]" if api_required else "[dim]ℹ️[/dim]",
+                detail,
             )
-        else:
+        elif api_required:
             table.add_row(
                 f"{label} API Key",
                 "[yellow]⚠️[/yellow]",
                 f"{env_var} not set (needed for API executor)",
+            )
+        else:
+            table.add_row(
+                f"{label} API Key",
+                "[dim]ℹ️[/dim]",
+                f"{env_var} not needed with {local_label}",
             )
 
     console.print(table)

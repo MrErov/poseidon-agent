@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+- **Subscription-first onboarding**: `poseidon config init` now asks how phases should run before asking for models, offering Claude Code, Codex, OpenCode and the LiteLLM API path. The first three reuse the login and plan of the CLI you already pay for, so Poseidon needs no API key of its own.
+- **`poseidon doctor` executor checks**: validates the local CLI configured in `config.yaml` (`claude`, `codex` or `opencode`) and fails when it is missing. API keys are reported as optional when a subscription executor is configured; `hc` is optional unless a role uses the herdr runtime.
+
+### Changed
+- **README Quickstart**: leads with the subscription path (`poseidon config init` → Claude Code/Codex/OpenCode) and presents the API key as the alternative. `poseidon models list` now notes when model routing is ignored because a local CLI is running the phases.
+- **Tests**: Added 9 tests covering subscription onboarding, executor switching, executor-aware `doctor` checks, and the local-executor note in `models list`.
+
 ## [4.1.3] - 2026-11-27
 ### Added
 - **LICENSE**: Added MIT license file to satisfy distribution requirements and match `pyproject.toml` metadata.
