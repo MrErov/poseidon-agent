@@ -1,77 +1,75 @@
 <div align="center">
-  <img src="docs/assets/logo.png" alt="Poseidon Agent with lantern and trident" width="180">
+  <img src="docs/assets/logo.png" alt="Poseidon Agent with lantern and trident" width="150">
   <h1>🔱 Poseidon Agent</h1>
-  <p><strong>The guided autonomous runtime for Keel Nav.</strong> A local-first AI agent with 3-layer cognitive memory.</p>
+  <p><strong>Put Claude Code, Codex or OpenCode inside a gated 6-phase workflow.</strong></p>
+  <p>Auditable AI agents with isolated memory, deterministic gates, strict TDD and drift control — on the plan you already pay for.</p>
   <p>
     <a href="https://github.com/MrErov/poseidon-agent/releases/latest">
-      <img alt="Version" src="https://img.shields.io/badge/version-v4.1.3-gold.svg" />
+      <img alt="Release" src="https://img.shields.io/github/v/release/MrErov/poseidon-agent?include_prereleases&sort=semver" />
     </a>
     <a href="https://github.com/MrErov/poseidon-agent/actions/workflows/ci.yml">
       <img alt="Build Status" src="https://img.shields.io/github/actions/workflow/status/MrErov/poseidon-agent/ci.yml?branch=main" />
     </a>
+    <img alt="Runs on Claude Code, Codex and OpenCode" src="https://img.shields.io/badge/runs%20on-Claude%20Code%20%7C%20Codex%20%7C%20OpenCode-blueviolet.svg" />
     <a href="https://github.com/MrErov/poseidon-agent/blob/main/LICENSE">
       <img alt="License" src="https://img.shields.io/badge/license-MIT-green.svg" />
     </a>
     <a href="https://github.com/MrErov/poseidon-agent/tree/main/tests">
-      <img alt="Tests" src="https://img.shields.io/badge/tests-213%20passing-brightgreen.svg" />
+      <img alt="Tests" src="https://img.shields.io/badge/tests-222%20passing-brightgreen.svg" />
     </a>
-    <a href="https://github.com/MrErov/poseidon-agent/releases/latest">
-      <img alt="Release" src="https://img.shields.io/github/v/release/MrErov/poseidon-agent?include_prereleases&sort=semver" />
-    </a>
-    <a href="https://github.com/MrErov/poseidon-agent/issues">
-      <img alt="Issues" src="https://img.shields.io/github/issues/MrErov/poseidon-agent" />
-    </a>
+    <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg" />
     <a href="https://github.com/MrErov/poseidon-agent/stargazers">
       <img alt="Stars" src="https://img.shields.io/github/stars/MrErov/poseidon-agent?style=social" />
     </a>
   </p>
 </div>
 
-Poseidon is the deterministic execution engine for the **[Keel Nav](https://github.com/MrErov/keel-nav)** protocol. It turns a guided map into auditable software: it isolates memory, delegates inference, persists artifacts and enforces state transitions — the Navigator stays in control of every step.
+<img src="docs/assets/tui.svg" alt="Poseidon Agent TUI: six Keel Nav phases, run configuration and live output" width="100%">
 
-**Contents:** [Quickstart](#quickstart) · [Why Poseidon?](#why-poseidon) · [Four Pillars](#four-pillars) · [Architecture](#architecture) · [Installation](#installation) · [Usage](#usage) · [How It Works](#how-it-works) · [Development](#development) · [Support](#support) · [Changelog](#changelog-highlights) · [License](#license)
+Poseidon is the deterministic execution engine for the **[Keel Nav](https://github.com/MrErov/keel-nav)** protocol. It turns a guided map into auditable software: it isolates memory, delegates inference, persists artifacts and enforces state transitions — the Navigator stays in control of every step.
 
 ---
 
 ## Quickstart
 
-Poseidon can run every phase through Claude Code, Codex or OpenCode, reusing the plan or provider you already have. It does not need its own API key.
+**Use the AI plan you already have.** Poseidon drives Claude Code, Codex or OpenCode through six gated phases; it never asks for its own API key.
 
 ```bash
-# 1. Install (Python 3.10+, uv recommended)
-uv tool install poseidon-agent
-# or: pipx install poseidon-agent
-# or: pip install poseidon-agent
+# 1. Install (Python 3.10+). Not on PyPI yet, so install from Git.
+uv tool install "git+https://github.com/MrErov/poseidon-agent"
+# No Python? Download a standalone binary from Releases:
+# https://github.com/MrErov/poseidon-agent/releases/latest
 
-# 2. Navigate to your project (must have .meta-skills/ with phase templates)
-cd my-project
+# 2. Add the phase templates to your project
+#    Copy .meta-skills/ from this repository into your project root.
 
-# 3. Choose your executor once
+# 3. Choose how phases run
 poseidon config init
-#   Claude Code → uses your Claude subscription
-#   Codex       → uses your ChatGPT subscription
-#   OpenCode    → uses your configured provider
+#   Claude Code → your Claude subscription
+#   Codex       → your ChatGPT subscription
+#   OpenCode    → your configured provider
 #   API key     → LiteLLM (NVIDIA NIM, OpenAI, Anthropic...)
 
-# 4. Verify that the CLI is installed and authenticated
+# 4. Verify and run
 poseidon doctor
-
-# 5. Run the interactive wizard
 poseidon run -i
-# Follow prompts: select phase → spec → role → watch it execute
-
-# That's it! Check generated artifacts in specs/
+# Artifacts land in specs/.
 ```
 
-**No config, one-off run?** Pass the executor directly:
+**See it working first?** Clone and inspect the six phases without config or API key:
 
 ```bash
-poseidon run --phase 1a --executor claude-code
-poseidon run --phase 1a --executor codex
-poseidon run --phase 1a --executor opencode
+git clone --depth 1 https://github.com/MrErov/poseidon-agent
+cd poseidon-agent
+uv sync
+uv run poseidon status
 ```
 
-Each local executor reuses the login and configuration of its own CLI (`claude`, `codex`, `opencode`), so your existing plan or provider covers inference.
+**One-off run** with any local CLI:
+
+```bash
+poseidon run --phase 1a --executor claude-code   # or codex / opencode
+```
 
 **Prefer an API key?** Pick **"API key via LiteLLM"** in the wizard, then set a provider key in `.env`:
 
@@ -79,23 +77,33 @@ Each local executor reuses the login and configuration of its own CLI (`claude`,
 NVIDIA_NIM_API_KEY=...
 ```
 
-`poseidon models list` shows the active phase → model routing. The API path supports 100+ providers through LiteLLM.
+`poseidon models list` shows routing; the API path supports 100+ providers through LiteLLM.
 
-> The `.meta-skills/` directory holds the phase templates Poseidon resolves against your project. They are defined by [Keel Nav](https://github.com/MrErov/keel-nav), and **this repository ships a complete copy**, so you can clone it and run `poseidon status` immediately to see all six phases as `ready`.
+> The `.meta-skills/` directory holds the phase templates Poseidon resolves against your project. They are defined by [Keel Nav](https://github.com/MrErov/keel-nav), and **this repository ships a complete copy**, so a fresh clone can run `poseidon status` and see all six phases as `ready`.
 
 ---
 
 ## Why Poseidon?
 
-| | Free-Loop Agents (Hermes, AutoGPT, etc.) | **Poseidon Agent** |
-|:---|:---|:---|
-| **Memory** | Unbounded conversation history; context drifts between turns | **3-Layer Cognitive Memory**: Immutable Cold Memory on disk, fresh Hot Memory per run, Context/Graph Memory injected only where needed |
-| **Validation** | Self-reports success; no deterministic gate | **Gatekeeper + Strict State Machine**: TDD blocked until spec is `audited`/`approved`; verdicts parsed only from report frontmatter |
-| **Orchestration** | Model improvises next action | **The Map Rules**: Thin orchestrator coordinates `SpecStateMachine`, `PromptBuilder`, `ExecutionEngine` |
-| **Auditability** | Opaque decision trail | **Full Traceability**: Every phase produces immutable artifacts; every transition logged and verifiable |
-| **Control** | Agent decides next step | **Human-in-the-Loop**: Gatekeeper blocks unapproved work; Navigator authorizes every phase transition |
+AI coding agents are fast at producing code and weak at proving it is correct. Poseidon turns the session into a controlled pipeline:
 
-> **Poseidon doesn't replace the Navigator—it makes the Navigator's intent executable and verifiable.**
+| The usual failure | What Poseidon does |
+|:---|:---|
+| Context drifts as the chat grows | **3-layer memory**: immutable cold memory on disk, fresh hot memory per run, context and graph data injected only where needed |
+| The agent says "done" and you have to trust it | **Evidence, not self-reports**: verdicts are parsed from audit frontmatter; free text is ignored |
+| Tests get deleted to make the build green | **Hard gates**: Phase 2 refuses to start until the spec is `audited` or `approved` |
+| Nothing survives the session | **Atomic artifacts + JSONL logs**: every phase writes a file you can diff, review and resume |
+| You are locked into one vendor | **Bring your own executor**: Claude Code, Codex, OpenCode, or 100+ models through LiteLLM |
+
+> **Poseidon doesn't replace the Navigator — it makes the Navigator's intent executable and verifiable.**
+
+---
+
+## Who is this for?
+
+- Engineers using Claude Code, Codex or OpenCode on code that needs a review trail.
+- Teams that want TDD enforced by the tool, not by discipline.
+- Anyone who has to explain, weeks later, why an AI change was accepted.
 
 ---
 
@@ -103,10 +111,10 @@ NVIDIA_NIM_API_KEY=...
 
 | Pillar | Description |
 |--------|-------------|
-| **🎯 Guided 5-Phase Engine** (Keel Nav Native) | Context Bootstrap → Spec Writer → Goldfish Audit → Strict TDD → ODD Vertical Slice → Drift Control. Every phase gated by deterministic transitions. |
-| **🏠 Full Local & OS Agency** | Persistent Herdr terminals, local CLIs, isolated subprocesses — no shell, prompts via stdin. Your machine, your rules. |
-| **🛡️ Human-in-the-Loop** | Gatekeeper blocks unapproved work; artifacts and verdicts keep every decision inspectable. The human stays in command. |
-| **🌐 Multi-Channel** | CLI today, interactive Textual TUI now, future desktop channels. One engine, multiple interfaces. |
+| **🎯 Guided 6-Phase Engine** (Keel Nav Native) | Context Bootstrap → Spec Writer → Goldfish Audit → Strict TDD → ODD Vertical Slice → Drift Control. Every phase gated by deterministic transitions. |
+| **🧠 3-Layer Cognitive Memory** | Cold memory on disk, a fresh hot memory per run, and context injected only where it belongs — no context drift between turns. |
+| **🛡️ Human-in-the-Loop** | The gatekeeper blocks unapproved work; artifacts and verdicts keep every decision inspectable. The human stays in command. |
+| **🔌 Your agent, your plan** | Run the same workflow through Claude Code, Codex, OpenCode, LiteLLM or a persistent Herdr terminal. |
 
 ---
 
@@ -274,6 +282,9 @@ poseidon run --phase 1b --spec specs/US-001.md --executor herdr
 
 `--model` is required with `--executor api`; local executors manage their own auth. All subprocesses use `shell=False`, a 300 s timeout and controlled errors. Override binaries with `POSEIDON_CLAUDE_CODE_BIN`, `POSEIDON_CODEX_BIN` or `POSEIDON_OPENCODE_BIN`.
 
+<details>
+<summary><strong>Advanced: Herdr persistent terminals</strong> — roles, timeouts, crash recovery</summary>
+
 ### Agent roles & Herdr
 
 ```yaml
@@ -355,6 +366,8 @@ When OpenCode pauses for file-read or command permissions, attach with `hc attac
 **Ctrl+C does not kill a Herdr terminal.** It only closes the client. The agent remains alive in `herdr-core` and can be recovered with `hc attach`. A timeout is a check-in, not proof that the agent stopped working; inspect `reason` and `status` before assuming failure.
 
 Persistent-mode timeout errors include the terminal address and `attach`/`read`/`kill` hints. `reason: message` means another terminal sent your agent a message; `reason: not_started` means no agent turn began. A completed `read` with `how: stitched` is normal for a full-screen TUI.
+
+</details>
 
 ### Textual TUI
 
@@ -461,6 +474,8 @@ See [CHANGELOG.md](CHANGELOG.md) for the full history.
 - [Contributing](CONTRIBUTING.md) — development setup, the ground rules, and how to map a change onto a Keel Nav phase.
 - [Security policy](SECURITY.md) — supported versions, private vulnerability reporting, and the local attack surface.
 - [Issues](https://github.com/MrErov/poseidon-agent/issues) — bugs and feature requests, with a form for each.
+
+**If Poseidon saves you a bad merge, [star the repository](https://github.com/MrErov/poseidon-agent/stargazers).** Stars help other engineers find it.
 
 ---
 
