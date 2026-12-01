@@ -24,7 +24,7 @@
   </p>
 </div>
 
-<img src="docs/assets/tui.svg" alt="Poseidon Agent TUI: six Keel Nav phases, run configuration and live output" width="100%">
+<img src="docs/assets/tui.png" alt="Poseidon Agent TUI: six Keel Nav phases, run configuration and live output" width="100%">
 
 Poseidon is the deterministic execution engine for the **[Keel Nav](https://github.com/MrErov/keel-nav)** protocol. It turns a guided map into auditable software: it isolates memory, delegates inference, persists artifacts and enforces state transitions — the Navigator stays in control of every step.
 
