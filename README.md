@@ -27,10 +27,6 @@
   </p>
 </div>
 
-<div align="center">
-  <img src="docs/assets/tui-demo.gif" alt="Poseidon Agent TUI demo" width="800">
-</div>
-
 Poseidon is the deterministic execution engine for the **[Keel Nav](https://github.com/MrErov/keel-nav)** protocol. It turns a guided map into auditable software: it isolates memory, delegates inference, persists artifacts and enforces state transitions — the Navigator stays in control of every step.
 
 **Contents:** [Quickstart](#quickstart) · [Why Poseidon?](#why-poseidon) · [Four Pillars](#four-pillars) · [Architecture](#architecture) · [Installation](#installation) · [Usage](#usage) · [How It Works](#how-it-works) · [Development](#development) · [Support](#support) · [Changelog](#changelog-highlights) · [License](#license)
@@ -65,7 +61,7 @@ poseidon run -i
 
 **No config?** Poseidon ships with built-in NVIDIA NIM defaults: `uv tool install poseidon-agent` → `cd your-project` → `poseidon run -i`. Run `poseidon models list` to see the active phase → model routing.
 
-> The `.meta-skills/` directory comes from [Keel Nav](https://github.com/MrErov/keel-nav); it holds the phase templates that Poseidon resolves against your project.
+> The `.meta-skills/` directory holds the phase templates Poseidon resolves against your project. They are defined by [Keel Nav](https://github.com/MrErov/keel-nav), and **this repository ships a complete copy**, so you can clone it and run `poseidon status` immediately to see all six phases as `ready`.
 
 ---
 
@@ -395,8 +391,9 @@ Valid transitions: `draft → audited → {approved, observed} → certified`. I
 uv pip install -e ".[dev]"
 uv run pytest
 uv run ruff check .
-vhs demo.tape   # regenerates docs/assets/tui-demo.gif
 ```
+
+This repository ships a working `.meta-skills/` directory, so a fresh clone can run every phase without copying templates from Keel Nav.
 
 ---
 

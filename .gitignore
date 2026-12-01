@@ -18,11 +18,14 @@ dist/
 .venv/
 .env
 
-# Recursos locales de Keel Nav y pruebas de humo
+# Recursos locales y pruebas de humo
 /.dsh-acl-recovery/
-/.meta-skills/
 /dummy-spec.md
 /dummy.spec.md
+
+# NOTE: /.meta-skills/ is intentionally tracked. The repository ships the six
+# Keel Nav phase templates so a fresh clone can run every phase without
+# copying them from another repository.
 
 # IDE
 .idea/
