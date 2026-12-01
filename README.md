@@ -15,7 +15,7 @@
       <img alt="License" src="https://img.shields.io/badge/license-MIT-green.svg" />
     </a>
     <a href="https://github.com/MrErov/poseidon-agent/tree/main/tests">
-      <img alt="Tests" src="https://img.shields.io/badge/tests-222%20passing-brightgreen.svg" />
+      <img alt="Tests" src="https://img.shields.io/badge/tests-227%20passing-brightgreen.svg" />
     </a>
     <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg" />
     <a href="https://github.com/MrErov/poseidon-agent/stargazers">
@@ -24,7 +24,7 @@
   </p>
 </div>
 
-<img src="docs/assets/tui.png" alt="Poseidon Agent TUI: six Keel Nav phases, run configuration and live output" width="100%">
+<img src="docs/assets/demo.gif" alt="Terminal recording: poseidon demo runs the real gates offline and Phase 2 stays blocked until the spec is audited" width="100%">
 
 Poseidon is the deterministic execution engine for the **[Keel Nav](https://github.com/MrErov/keel-nav)** protocol. It turns a guided map into auditable software: it isolates memory, delegates inference, persists artifacts and enforces state transitions — the Navigator stays in control of every step.
 
@@ -54,6 +54,12 @@ poseidon config init
 poseidon doctor
 poseidon run -i
 # Artifacts land in specs/.
+```
+
+**See a gate reject a spec in seconds** — offline, no config, no API key:
+
+```bash
+poseidon demo
 ```
 
 **See it working first?** Clone and inspect the six phases without config or API key:
@@ -375,6 +381,8 @@ Persistent-mode timeout errors include the terminal address and `attach`/`read`/
 poseidon tui
 ```
 
+<img src="docs/assets/tui.png" alt="Poseidon Agent TUI: six Keel Nav phases, run configuration and live output" width="100%">
+
 Select a phase, fill **Spec Path** / **Context Path**, press **Ctrl+R** to run in a background worker, **Ctrl+X** to cancel, **Ctrl+Q** to quit. Output is forwarded to the `RichLog` without blocking the interface.
 
 The layout adapts to the terminal size:
@@ -441,31 +449,13 @@ This repository ships a working `.meta-skills/` directory, so a fresh clone can 
 
 ## Changelog Highlights
 
-- **v4.1.3 (Integrity)** — MIT `LICENSE` added, Linux/macOS binaries renamed (`poseidon-linux-amd64`, `poseidon-macos-arm64`) to stop the release-asset collision, docs and badges aligned.
-- **v4.1.2** — Windows installer pipeline hardened: the Inno Setup step now fails loudly and `poseidon-agent-setup.exe` is verified and uploaded on every tagged release. 213 tests confirmed.
-- **v4.1.1 (Plug & Play)** — `poseidon config init` wizard, `poseidon models list`, and out-of-the-box phase-based model routing for the API executor.
-- **v4.1.0** — Multi-Model Routing: `ModelRouter`, `model_routing` in `config.yaml`, and the TUI model dropdown.
-- **v4.0.0 (Golden Master)** — Production-ready release: Responsive TUI with design tokens, Herdr delegation with terminal management, MCP Registry Manager (`mcp list|sync`), API Session Resume, `poseidon doctor`, JSONL logging, optional `litellm`, Release Pipeline (Inno Setup, cosign), 214 tests.
-- **v3.9.0** — MCP Registry Manager (`poseidon mcp list|sync`), API Session Resume, Release Pipeline (Inno Setup + cosign).
-- **v3.8.0** — `poseidon doctor`, structured JSONL logging, optional `litellm` dependency, Quickstart docs.
-- **v3.7.1** — Frozen binary support, cooperative cancellation, Herdr terminal cleanup, PyInstaller hardening.
-- **v3.7.0** — Responsive TUI, theme tokens, live spinner, and PyInstaller builds.
-- **v3.6.1** — Fully English auto-detect notice.
-- **v3.6.0** — Interactive wizard, smart defaults, and `poseidon status`.
-- **v3.5.7** — English CLI/TUI messages and strict US-002 re-audit.
-- **v3.5.6** — Drift verdict frontmatter contract and US-002 certification.
-- **v3.5.5** — Truncated headless output and idempotent state transitions.
-- **v3.5.4** — `implemented` lifecycle state, Phase 2 atomic state ownership, and drift from implementation.
-- **v3.5.3** — Artifact ownership, resumable waits, and atomic state transitions.
-- **v3.5.2** — OpenCode execution unblocking: RPC debug logs, `--debug`, model fallback, and non-interactive `--auto` handling.
-- **v3.5.1** — Headless-in-terminal delegation: prompt files, real interactive caller, explicit model handling, and Windows UTF-8 safety.
-- **v3.5.0** — Herdr turn semantics: persistent JSON-RPC sessions, turn-aware waits, headless machine execution, and strict mode/config validation.
-- **v3.4.0** — Marketing Release: product-style READMEs, VHS demo script and Keel Nav protocol README.
-- **v3.3.0** — Production-Ready Architecture: decoupled `PhaseRunner`, atomic persistence and strict config validation.
-- **v3.2.0** — TUI inputs, Herdr JSON-RPC hardening, 300 s timeout, `Ctrl+X` cancellation.
-- **v3.1.0** — Secure Gatekeeper, strict state transitions, frontmatter-only verdict extraction.
+- **v4.1.3 — Integrity:** MIT license, unambiguous Unix binary names, and a repaired CI/docs pipeline.
+- **v4.1.2 — Releases:** the Windows installer fails loudly and every asset is verified before upload.
+- **v4.1.1 — Plug & Play:** `config init`, `models list`, and out-of-the-box phase routing.
+- **v4.1.0 — Multi-model routing:** `ModelRouter`, `model_routing`, and the TUI model selector.
+- **v4.0.0 — Golden Master:** responsive TUI, Herdr delegation, MCP manager, session resume, `doctor`, and JSONL logs.
 
-See [CHANGELOG.md](CHANGELOG.md) for the full history.
+See [CHANGELOG.md](CHANGELOG.md) for the full history, including the 3.x line.
 
 ---
 

@@ -20,7 +20,7 @@ from poseidon.config_manager import (
     save_config,
 )
 from poseidon.console import configure_utf8_output
-from poseidon.core import GateError, PhaseRunner, PoseidonError
+from poseidon.exceptions import GateError, PoseidonError
 from poseidon.herdr_delegator import HerdrDelegator
 from poseidon.mcp_manager import (
     get_config_paths,
@@ -645,6 +645,9 @@ def run_phase(
     ] = False,
 ) -> None:
     """Execute a phase through LiteLLM or a local CLI."""
+    # Imported here so unrelated commands do not pay litellm's startup cost.
+    from poseidon.core import PhaseRunner
+
     _configure_utf8_output()
     load_dotenv()
 
@@ -758,6 +761,22 @@ def status_command() -> None:
         table.add_row("Spec", _display_path(spec_path), spec_status)
 
     Console().print(table)
+
+
+@app.command("demo")
+def demo_command() -> None:
+    """Run an offline walkthrough that ends with a blocked gate."""
+    from poseidon.demo import run_demo
+
+    _configure_utf8_output()
+
+    try:
+        run_demo()
+    except PoseidonError as exc:
+        error_console.print(
+            f"[bold red]Demo error:[/bold red] {escape(str(exc))}"
+        )
+        raise typer.Exit(code=1) from None
 
 
 @app.command("tui")

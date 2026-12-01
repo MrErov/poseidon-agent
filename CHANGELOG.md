@@ -1,12 +1,14 @@
 ## [Unreleased]
 
 ### Added
+- **`poseidon demo`**: offline, deterministic walkthrough that runs the real `PhaseRunner` and `SpecStateMachine` against a throwaway project with a stubbed model. It writes a spec, blocks Phase 2, records a rejected audit and blocks Phase 2 again — no API key, no network, no files left behind. Recorded to `docs/assets/demo.gif` with `docs/demo.tape`.
 - **Subscription-first onboarding**: `poseidon config init` now asks how phases should run before asking for models, offering Claude Code, Codex, OpenCode and the LiteLLM API path. The first three reuse the login and plan of the CLI you already pay for, so Poseidon needs no API key of its own.
 - **`poseidon doctor` executor checks**: validates the local CLI configured in `config.yaml` (`claude`, `codex` or `opencode`) and fails when it is missing. API keys are reported as optional when a subscription executor is configured; `hc` is optional unless a role uses the herdr runtime.
 
 ### Changed
-- **README Quickstart**: leads with the subscription path (`poseidon config init` → Claude Code/Codex/OpenCode) and presents the API key as the alternative. `poseidon models list` now notes when model routing is ignored because a local CLI is running the phases.
-- **Tests**: Added 9 tests covering subscription onboarding, executor switching, executor-aware `doctor` checks, and the local-executor note in `models list`.
+- **CLI startup**: `litellm` is imported lazily on the first API call instead of during every command. `poseidon --version` and `poseidon demo` now start in about one second instead of waiting for LiteLLM's provider registry.
+- **README Quickstart**: leads with the subscription path (`poseidon config init` → Claude Code/Codex/OpenCode) and presents the API key as the alternative. Adds the offline demo GIF and trims the changelog section to the last five releases. `poseidon models list` now notes when model routing is ignored because a local CLI is running the phases.
+- **Tests**: Added 14 tests covering subscription onboarding, executor switching, executor-aware `doctor` checks, the local-executor note in `models list`, and the offline demo. Suite total: 227.
 
 ## [4.1.3] - 2026-11-27
 ### Added

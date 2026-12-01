@@ -9,14 +9,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-# litellm is now an optional dependency (api extra). Re-export for backward compatibility.
-try:
-    import litellm  # noqa: F401 - re-exported for backward compatibility with tests
-except ImportError:  # pragma: no cover - optional dependency
-    litellm = None  # type: ignore[assignment,unused-ignore]
 from rich.console import Console
 from rich.markdown import Markdown
 
+from poseidon._litellm import litellm  # noqa: F401 - re-exported for tests
 from poseidon.delegator import LocalCLIDelegator
 from poseidon.exceptions import (
     ArtifactSaveError,
