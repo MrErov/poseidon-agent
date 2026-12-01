@@ -9,6 +9,13 @@ Set Theme "Catppuccin Mocha"
 Set TypingSpeed 45ms
 Set Framerate 30
 
+# ttyd needs ~1 s to draw the shell prompt. Record only after it is there,
+# with the command already typed, so the GIF preview is never blank and the
+# loop has no dead frames.
+Hide
+Wait /^\s*>\s*$/
 Type "poseidon demo"
+Show
+Sleep 500ms
 Enter
 Sleep 7s
