@@ -15,15 +15,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-import yaml
 from rich.console import Console
 
+from poseidon.artifacts import read_owned_artifact
 from poseidon.console import configure_utf8_output
 from poseidon.exceptions import DelegationError
-from poseidon.types import _split_frontmatter
+from poseidon.failures import DEFAULT_FATAL_MARKERS, find_fatal_error
 from poseidon.utils import get_working_dir
 
 _EOF = object()
+
+
+class _TerminalKilledError(DelegationError):
+    """The agent failed for good and its terminal was killed."""
 
 
 class _HerdrSession:
@@ -180,6 +184,7 @@ class HerdrDelegator:
         "codex": "codex",
         "opencode": "opencode",
     }
+    _SCAN_LINES = 50
 
     def __init__(
         self,
@@ -200,6 +205,7 @@ class HerdrDelegator:
         total_timeout_seconds: float = 3600.0,
         progress_interval_seconds: float = 30.0,
         phase_timeouts: Mapping[str, float] | None = None,
+        error_markers: list[str] | None = None,
     ) -> None:
         if wait_timeout_seconds <= 0 or connection_timeout_seconds <= 0:
             raise ValueError("Herdr timeouts must be greater than zero")
@@ -232,6 +238,11 @@ class HerdrDelegator:
         self.total_timeout_seconds = float(total_timeout_seconds)
         self.progress_interval_seconds = float(progress_interval_seconds)
         self.phase_timeouts = dict(phase_timeouts or {})
+        self.error_markers = (
+            list(error_markers)
+            if error_markers is not None
+            else list(DEFAULT_FATAL_MARKERS)
+        )
         self._cleanup_stale_prompts()
         atexit.register(self._cleanup_stale_prompts)
         self.last_artifact_path: Path | None = None
@@ -241,6 +252,7 @@ class HerdrDelegator:
         self.role: str | None = None
         self._request_id = 0
         self.last_terminal_address: str | None = None
+        self._current_artifact_path: Path | None = None
 
     @classmethod
     def from_settings(
@@ -269,6 +281,11 @@ class HerdrDelegator:
             total_timeout_seconds=float(values.get("total_timeout_seconds", 3600)),
             progress_interval_seconds=float(values.get("progress_interval_seconds", 30)),
             phase_timeouts=dict(values.get("phase_timeouts", {}) or {}),
+            error_markers=(
+                list(values["error_markers"])
+                if isinstance(values.get("error_markers"), list)
+                else None
+            ),
         )
 
     def execute(
@@ -297,6 +314,7 @@ class HerdrDelegator:
 
         self.phase_kind = phase_kind
         self.last_artifact_path = None
+        self._current_artifact_path = artifact_path
         with _HerdrSession(self) as session:
             if phase_kind:
                 existing = self._find_live_terminal(session)
@@ -376,36 +394,72 @@ class HerdrDelegator:
             if cancel_event is not None and cancel_event.is_set():
                 raise DelegationError("Execution cancelled by user.")
             if wait_result is None:
-                wait_result = session.call(
-                    "terminal.wait",
-                    {
-                        "caller": address,
-                        "terminal": address,
-                        "timeout": self.wait_timeout_seconds,
-                    },
-                )
+                wait_result = self._terminal_wait(session, address)
             if wait_result.get("reason") != "timeout":
                 return wait_result
             now = time.monotonic()
             if now >= deadline:
                 raise DelegationError(self._resume_message(address, deadline))
             if now >= next_progress:
-                try:
-                    progress = session.call(
-                        "terminal.read", {"terminal": address, "lines": 5}
-                    )
-                    self._print_progress(address, progress.get("text", ""))
-                except DelegationError:
-                    pass
+                self._poll_terminal(session, address)
                 next_progress = now + self.progress_interval_seconds
-            wait_result = session.call(
-                "terminal.wait",
-                {
-                    "caller": address,
-                    "terminal": address,
-                    "timeout": self.wait_timeout_seconds,
-                },
+            wait_result = self._terminal_wait(session, address)
+
+    def _terminal_wait(
+        self, session: _HerdrSession, address: str
+    ) -> Mapping[str, Any]:
+        """Check in on the agent's turn instead of blocking for minutes."""
+        return session.call(
+            "terminal.wait",
+            {
+                "caller": address,
+                "terminal": address,
+                "timeout": self._poll_timeout(),
+            },
+        )
+
+    def _poll_timeout(self) -> float:
+        """Seconds between check-ins: short enough to notice a dead stream."""
+        return max(
+            0.001, min(self.wait_timeout_seconds, self.progress_interval_seconds)
+        )
+
+    def _poll_terminal(self, session: _HerdrSession, address: str) -> None:
+        """Report progress and abort when the agent failed for good."""
+        try:
+            progress = session.call(
+                "terminal.read", {"terminal": address, "lines": self._SCAN_LINES}
             )
+        except DelegationError:
+            return
+        text = str(progress.get("text", ""))
+        self._print_progress(address, text)
+        failure = find_fatal_error(text, self.error_markers)
+        if failure and not self._artifact_written():
+            self._kill_failed_terminal(session, address, failure)
+
+    def _artifact_written(self) -> bool:
+        path = self._current_artifact_path
+        return path is not None and path.exists()
+
+    def _kill_failed_terminal(
+        self, session: _HerdrSession, address: str, failure: str
+    ) -> None:
+        """Kill the agent's process tree and fail instead of waiting forever."""
+        try:
+            session.call("terminal.kill", {"terminal": address})
+            self.console.print(
+                f"🛑 Killed terminal {address} after a fatal agent error.",
+                style="red",
+                markup=False,
+            )
+        except DelegationError:
+            pass
+        raise _TerminalKilledError(
+            f"The agent stopped with a fatal error ({failure}); "
+            f"terminal {address} was killed. Fix the cause (model, quota, "
+            f"credentials) and run the phase again."
+        )
 
     def _total_timeout_for_phase(self) -> float:
         aliases = {
@@ -445,83 +499,20 @@ class HerdrDelegator:
                 return clean
         return "no new output"
 
-    def _read_owned_artifact(
-        self, artifact_path: Path, wait_result: Mapping[str, Any] | None = None
-    ) -> str:
+    def _read_owned_artifact(self, artifact_path: Path) -> str:
         expected = Path(artifact_path)
-        candidates = [expected, *self._find_artifact_candidates(expected)]
-        for path in candidates:
-            try:
-                content = path.read_text(encoding="utf-8")
-            except OSError:
-                continue
-            try:
-                self._validate_artifact_content(path, content)
-            except DelegationError:
-                continue
-            self.last_artifact_path = path
-            return content
-        raise DelegationError(
-            f"The agent did not write the expected report at {expected}."
-        )
-
-    def _find_artifact_candidates(self, expected: Path) -> list[Path]:
-        name = expected.name
-        if ".audit." in name:
-            prefix = name.split(".audit.", 1)[0] + ".audit."
-        elif ".drift." in name:
-            prefix = name.split(".drift.", 1)[0] + ".drift."
-        elif ".observation." in name:
-            prefix = name.split(".observation.", 1)[0] + ".observation."
-        elif ".spec." in name:
-            prefix = name.split(".spec.", 1)[0] + ".spec."
-        else:
-            prefix = name
-        candidates = [
-            path
-            for path in expected.parent.glob(f"{prefix}*.md")
-            if path.is_file() and path != expected
-        ]
-        return sorted(
-            candidates,
-            key=lambda path: (self._round_for_path(path), path.stat().st_mtime),
-            reverse=True,
-        )
-
-    @staticmethod
-    def _round_for_path(path: Path) -> int:
-        match = re.search(r"\.(?:audit|drift)\.(\d+)\.md$", path.name)
-        return int(match.group(1)) if match else -1
-
-    def _validate_artifact_content(self, path: Path, content: str) -> None:
-        parts = _split_frontmatter(content)
-        if parts is None:
-            raise DelegationError(f"Artifact {path} has no frontmatter.")
-        try:
-            metadata = yaml.safe_load(parts[1]) or {}
-        except yaml.YAMLError as exc:
-            raise DelegationError(f"Invalid YAML in {path}: {exc}") from exc
-        if not isinstance(metadata, dict):
-            raise DelegationError(f"Artifact {path} has invalid metadata.")
-        if self.phase_kind in {"goldfish", "drift"}:
-            verdict = metadata.get("effective_verdict")
-            if not isinstance(verdict, str) or not verdict.strip():
-                verdict = metadata.get("verdict")
-            if not isinstance(verdict, str) or not verdict.strip():
-                raise DelegationError(
-                    f"Artifact {path} is missing frontmatter effective_verdict."
-                )
-            if self.phase_kind == "goldfish":
-                expected_round = self._round_for_path(path)
-                if metadata.get("audit_round") != expected_round:
-                    raise DelegationError(
-                        f"Artifact {path} has incoherent audit_round."
-                    )
-                self.audit_round = expected_round
-            self.last_findings = {
-                key: metadata.get(key)
-                for key in ("findings_blocking", "findings_warning", "findings_info")
-            }
+        owned = read_owned_artifact(expected, self.phase_kind)
+        if owned is None:
+            raise DelegationError(
+                f"The agent did not write the expected report at {expected}."
+            )
+        path, content, info = owned
+        self.last_artifact_path = path
+        if "audit_round" in info:
+            self.audit_round = info["audit_round"]
+        if "findings" in info:
+            self.last_findings = info["findings"]
+        return content
 
     def resume(self, terminal: str) -> str:
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", terminal):
@@ -565,7 +556,7 @@ class HerdrDelegator:
         )
         self._validate_read_result(address, read_result)
         if artifact_path is not None:
-            return self._read_owned_artifact(artifact_path, wait_result)
+            return self._read_owned_artifact(artifact_path)
         output = read_result["text"]
         if not output.strip():
             raise DelegationError(f"Herdr terminal {address} returned empty output.")
@@ -655,11 +646,13 @@ class HerdrDelegator:
             )
             self._validate_read_result(address, read_result)
             if artifact_path is not None:
-                return self._read_owned_artifact(artifact_path, wait_result)
+                return self._read_owned_artifact(artifact_path)
             output = read_result["text"]
             if not output.strip():
                 raise DelegationError(f"Herdr terminal {address} returned empty output.")
             return output
+        except _TerminalKilledError:
+            raise
         except DelegationError as exc:
             raise DelegationError(
                 f"{exc} Terminal {address} remains available; "
@@ -717,11 +710,13 @@ class HerdrDelegator:
             )
             self._validate_read_result(address, read_result, allow_incomplete=True)
             if artifact_path is not None:
-                return self._read_owned_artifact(artifact_path, wait_result)
+                return self._read_owned_artifact(artifact_path)
             output = read_result["text"]
             if not output.strip():
                 raise DelegationError(f"Herdr terminal {address} returned empty output.")
             return output
+        except _TerminalKilledError:
+            raise
         except DelegationError as exc:
             if "Progress is not lost" in str(exc):
                 preserve_prompt = True
@@ -817,6 +812,26 @@ class HerdrDelegator:
             )
 
         output = self._decode_base64(result.get("stdout", ""))
+        failure = find_fatal_error(
+            f"{output}\n{self._decode_base64(result.get('stderr', ''))}",
+            self.error_markers,
+        )
+        if artifact_path is not None:
+            owned = read_owned_artifact(artifact_path, self.phase_kind)
+            if owned is not None:
+                path, content, info = owned
+                self.last_artifact_path = path
+                if "audit_round" in info:
+                    self.audit_round = info["audit_round"]
+                if "findings" in info:
+                    self.last_findings = info["findings"]
+                return content
+            if failure:
+                raise DelegationError(
+                    f"Headless agent failed without writing {artifact_path}: {failure}"
+                )
+        if failure:
+            raise DelegationError(f"Headless agent failed: {failure}")
         if not output.strip():
             raise DelegationError("Headless Herdr returned empty output.")
         return output

@@ -167,6 +167,102 @@ def test_wait_timeout_has_recovery_hints() -> None:
     assert methods == ["terminal.run", "terminal.send"]
 
 
+def test_wait_checks_in_at_the_progress_interval() -> None:
+    process = _persistent_process(
+        _wait_result(ended=True, reason="exit"),
+        inline_wait=False,
+    )
+    delegator = HerdrDelegator(
+        launch="interactive",
+        wait_timeout_seconds=900,
+        progress_interval_seconds=30,
+    )
+
+    with patch("poseidon.herdr_delegator.subprocess.Popen", return_value=process):
+        assert delegator.execute("prompt", "opencode") == "Agent response"
+
+    requests = _requests(process)
+    wait = next(item for item in requests if item["method"] == "terminal.wait")
+    assert wait["params"]["timeout"] == 30
+
+
+def test_fatal_agent_error_kills_terminal_instead_of_waiting(
+    tmp_path: Path,
+) -> None:
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.chdir(tmp_path)
+    process = _process(
+        [
+            _rpc({"address": "t42"}, 1),
+            _rpc(_wait_result(ended=False, reason="timeout"), 2),
+            _rpc(_read_result("AI_APICallError: Free usage limit"), 3),
+            _rpc({"address": "t42"}, 4),
+        ]
+    )
+    console = Mock()
+    delegator = HerdrDelegator(
+        console=console,
+        wait_timeout_seconds=0.001,
+        progress_interval_seconds=0.001,
+        total_timeout_seconds=60,
+    )
+
+    with patch("poseidon.herdr_delegator.subprocess.Popen", return_value=process):
+        with pytest.raises(DelegationError, match="Free usage limit") as error:
+            delegator.execute("prompt", "opencode")
+
+    assert "remains available" not in str(error.value)
+    methods = [request["method"] for request in _requests(process)]
+    assert methods == [
+        "terminal.run",
+        "terminal.wait",
+        "terminal.read",
+        "terminal.kill",
+    ]
+    messages = [str(call.args[0]) for call in console.print.call_args_list]
+    assert any("Killed terminal t42" in message for message in messages)
+    monkeypatch.undo()
+
+
+def test_fatal_marker_is_ignored_once_the_artifact_exists(
+    tmp_path: Path,
+) -> None:
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.chdir(tmp_path)
+    artifact = tmp_path / "specs" / "US-002.audit.1.md"
+    artifact.parent.mkdir()
+    report = "---\neffective_verdict: audited\naudit_round: 1\n---\n# Audit\n"
+    artifact.write_text(report, encoding="utf-8")
+    process = _process(
+        [
+            _rpc({"terminals": []}, 1),
+            _rpc({"address": "t42"}, 2),
+            _rpc(_wait_result(ended=False, reason="timeout"), 3),
+            _rpc(_read_result("AI_APICallError: Free usage limit"), 4),
+            _rpc(_wait_result(ended=True, reason="exit", exit_code=0), 5),
+            _rpc(_read_result("finished"), 6),
+        ]
+    )
+    delegator = HerdrDelegator(
+        wait_timeout_seconds=0.001,
+        progress_interval_seconds=0.001,
+        total_timeout_seconds=60,
+    )
+
+    with patch("poseidon.herdr_delegator.subprocess.Popen", return_value=process):
+        result = delegator.execute(
+            "prompt",
+            "opencode",
+            phase_kind="goldfish",
+            artifact_path=artifact,
+        )
+
+    assert result == report
+    methods = [request["method"] for request in _requests(process)]
+    assert "terminal.kill" not in methods
+    monkeypatch.undo()
+
+
 def test_wait_message_includes_sender() -> None:
     process = _persistent_process(
         _wait_result(ended=False, reason="message", status="working", **{"from": "t9"}),

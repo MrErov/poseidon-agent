@@ -580,22 +580,91 @@ def test_claude_code_executor_uses_subprocess_instead_of_litellm(
 ) -> None:
     _, spec_file = _write_inputs(tmp_path)
     runner = _runner(tmp_path, monkeypatch, StringIO())
-    completed = SimpleNamespace(returncode=0, stdout="verdict: rejected", stderr="")
+    process = Mock()
+    process.pid = 4242
+    process.poll.return_value = 0
+    process.returncode = 0
+    process.wait.return_value = 0
+    process.communicate.return_value = ("verdict: rejected", "")
 
     with (
         patch("poseidon.delegator.shutil.which", return_value="claude"),
-        patch("poseidon.delegator.subprocess.run", return_value=completed) as run,
+        patch("poseidon.delegator.subprocess.Popen", return_value=process) as popen,
         patch("poseidon.core.litellm.completion") as completion,
     ):
         result = runner.run("1b", str(spec_file), executor="claude-code")
 
     assert result == "verdict: rejected"
-    run.assert_called_once()
-    assert run.call_args.args[0] == ["claude", "-p", "--output-format", "text"]
-    assert "Instrucciones inmutables de la fase" in run.call_args.kwargs["input"]
-    assert "Contenido de prueba" in run.call_args.kwargs["input"]
-    assert run.call_args.kwargs["timeout"] == 300.0
+    popen.assert_called_once()
+    assert popen.call_args.args[0] == ["claude", "-p", "--output-format", "text"]
+    prompt = process.communicate.call_args.kwargs["input"]
+    assert "Instrucciones inmutables de la fase" in prompt
+    assert "Contenido de prueba" in prompt
+    assert process.communicate.call_args.kwargs["timeout"] == 300.0
     completion.assert_not_called()
+
+
+def test_local_executor_keeps_artifact_written_by_the_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, spec_file = _write_inputs(tmp_path, spec_name="US-001.md")
+    spec_file.write_text("---\nstatus: draft\n---\n# US-001\n", encoding="utf-8")
+    output = StringIO()
+    runner = _runner(tmp_path, monkeypatch, output)
+    report = "---\neffective_verdict: audited\naudit_round: 1\n---\n# Auditoría\n"
+    process = Mock()
+    process.pid = 4242
+    process.poll.return_value = 0
+    process.returncode = 0
+    process.wait.return_value = 0
+
+    def write_report(input=None, timeout=None):
+        (tmp_path / "specs").mkdir(exist_ok=True)
+        (tmp_path / "specs" / "US-001.audit.1.md").write_text(report, encoding="utf-8")
+        return "transcript that must not be saved", ""
+
+    process.communicate.side_effect = write_report
+
+    with (
+        patch("poseidon.delegator.shutil.which", return_value="opencode"),
+        patch("poseidon.delegator.subprocess.Popen", return_value=process),
+    ):
+        result = runner.run("1b", str(spec_file), executor="opencode")
+
+    artifact = tmp_path / "specs" / "US-001.audit.1.md"
+    assert result == report
+    assert artifact.read_text(encoding="utf-8") == report
+    assert "goldfish_audit: specs/US-001.audit.1.md" in spec_file.read_text(encoding="utf-8")
+    assert "Kept the artifact written by opencode" in output.getvalue()
+    prompt = process.communicate.call_args.kwargs["input"]
+    assert "specs/US-001.audit.1.md" in prompt
+
+
+def test_local_executor_saves_stdout_when_the_cli_writes_no_artifact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, spec_file = _write_inputs(tmp_path, spec_name="US-001.md")
+    spec_file.write_text("---\nstatus: draft\n---\n# US-001\n", encoding="utf-8")
+    output = StringIO()
+    runner = _runner(tmp_path, monkeypatch, output)
+    report = "---\neffective_verdict: audited\naudit_round: 1\n---\n# Reporte\n"
+    process = Mock()
+    process.pid = 4242
+    process.poll.return_value = 0
+    process.returncode = 0
+    process.wait.return_value = 0
+    process.communicate.return_value = (report, "")
+
+    with (
+        patch("poseidon.delegator.shutil.which", return_value="opencode"),
+        patch("poseidon.delegator.subprocess.Popen", return_value=process),
+    ):
+        result = runner.run("1b", str(spec_file), executor="opencode")
+
+    artifact = tmp_path / "specs" / "US-001.audit.1.md"
+    assert result == report.strip()
+    assert artifact.read_text(encoding="utf-8") == report.strip()
+    assert "Saved to specs/US-001.audit.1.md" in output.getvalue()
 
 
 def test_odd_phase_saves_observation_artifact(

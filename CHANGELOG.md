@@ -8,7 +8,11 @@
 ### Changed
 - **CLI startup**: `litellm` is imported lazily on the first API call instead of during every command. `poseidon --version` and `poseidon demo` now start in about one second instead of waiting for LiteLLM's provider registry.
 - **README Quickstart**: leads with the subscription path (`poseidon config init` → Claude Code/Codex/OpenCode) and presents the API key as the alternative. Adds the offline demo GIF and trims the changelog section to the last five releases. `poseidon models list` now notes when model routing is ignored because a local CLI is running the phases.
-- **Tests**: Added 14 tests covering subscription onboarding, executor switching, executor-aware `doctor` checks, the local-executor note in `models list`, and the offline demo. Suite total: 227.
+- **Tests**: Expanded coverage for subscription onboarding, executor switching, executor-aware `doctor` checks, the local-executor note in `models list`, the offline demo, Herdr fail-fast/artifact ownership, and local CLI tree kills and artifact adoption. Suite total: 238.
+
+### Fixed
+- **Herdr fail-fast**: `terminal.wait` now checks in every `min(wait_timeout_seconds, progress_interval_seconds)` (30 seconds by default) instead of blocking for 15 minutes, so progress and errors are visible while the agent runs. Fatal provider output (`AI_APICallError`, free-usage limits, invalid keys, missing models) kills the terminal tree and aborts with the cause instead of waiting for `total_timeout_seconds`. Patterns are configurable with `herdr.error_markers`.
+- **Local executor artifacts**: `claude-code`, `codex` and `opencode` now receive the exact report path and Poseidon adopts the file they write instead of overwriting it with stdout. An invalid report is left untouched and reported as an error. Timeouts kill the whole CLI process tree.
 
 ## [4.1.3] - 2026-11-27
 ### Added

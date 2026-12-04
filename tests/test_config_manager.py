@@ -97,6 +97,27 @@ def test_herdr_defaults_are_900_seconds_and_persistent(tmp_path: Path) -> None:
 
     assert result.herdr["wait_timeout_seconds"] == 900
     assert result.herdr["mode"] == "persistent"
+    assert "AI_APICallError" in result.herdr["error_markers"]
+
+
+def test_herdr_error_markers_can_be_overridden(tmp_path: Path) -> None:
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        'herdr:\n  error_markers: ["boom"]\n',
+        encoding="utf-8",
+    )
+
+    result = ConfigManager(config).resolve("1b")
+
+    assert result.herdr["error_markers"] == ["boom"]
+
+
+def test_herdr_error_markers_must_be_non_empty_strings(tmp_path: Path) -> None:
+    config = tmp_path / "config.yaml"
+    config.write_text('herdr:\n  error_markers: ["ok", 1]\n', encoding="utf-8")
+
+    with pytest.raises(ConfigValidationError, match="error_markers"):
+        ConfigManager(config).resolve("1b")
 
 
 def test_unknown_herdr_key_is_rejected(tmp_path: Path) -> None:

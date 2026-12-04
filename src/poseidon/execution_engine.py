@@ -123,7 +123,13 @@ class ExecutionEngine:
                     cancel_event=cancel_event,
                 )
             else:
-                return self.delegator.execute(prompt, executor, model=model_name)
+                return self.delegator.execute(
+                    prompt,
+                    executor,
+                    model=model_name,
+                    artifact_path=artifact_path,
+                    phase_kind=phase_kind,
+                )
         except DelegationError as exc:
             raise CompletionError(f"Could not execute with '{executor}': {exc}") from exc
 

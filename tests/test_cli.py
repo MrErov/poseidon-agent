@@ -141,11 +141,16 @@ def test_cli_local_executor_does_not_require_model(tmp_path: Path, monkeypatch) 
     skills_dir = tmp_path / ".meta-skills"
     skills_dir.mkdir()
     (skills_dir / "00-context-bootstrap.md").write_text("Mapea el repositorio", encoding="utf-8")
-    completed = SimpleNamespace(returncode=0, stdout="# Mapa", stderr="")
+    process = Mock()
+    process.pid = 4242
+    process.poll.return_value = 0
+    process.returncode = 0
+    process.wait.return_value = 0
+    process.communicate.return_value = ("# Mapa", "")
 
     with (
         patch("poseidon.delegator.shutil.which", return_value="claude"),
-        patch("poseidon.delegator.subprocess.run", return_value=completed) as run,
+        patch("poseidon.delegator.subprocess.Popen", return_value=process) as popen,
         patch("poseidon.core.litellm.completion") as completion,
     ):
         result = cli.invoke(
@@ -154,7 +159,7 @@ def test_cli_local_executor_does_not_require_model(tmp_path: Path, monkeypatch) 
         )
 
     assert result.exit_code == 0, result.output
-    run.assert_called_once()
+    popen.assert_called_once()
     completion.assert_not_called()
 
 

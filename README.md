@@ -320,6 +320,7 @@ herdr:
   total_timeout_seconds: 3600  # total deadline; wait is a resumable check-in
   progress_interval_seconds: 30  # poll progress every 30 seconds
   phase_timeouts: {}  # optional per-phase deadlines, for example {'0': 14400}
+  # error_markers: ["AI_APICallError", "Free usage limit"]  # optional override
 ```
 
 Precedence: CLI flags → role → `phase_roles` → API defaults. Herdr uses one JSON-RPC 2.0 session per run over `hc connect`, with a stable caller identity and strict response validation.
@@ -330,7 +331,7 @@ Precedence: CLI flags → role → `phase_roles` → API defaults. Herdr uses on
 
 **Debug logging:** add `--debug` to print the exact command sent to `hc connect`, JSON-RPC responses, the terminal ID, and the command to attach with `hc attach <id>`. Debug terminals remain alive for inspection; no `hc kill` or `hc rm` is issued by debug mode. Logs may include prompt and response content, so enable them only for local troubleshooting.
 
-**Artifact ownership:** Poseidon calculates the exact report path before launch, injects it into the prompt, reads that file afterward, validates its frontmatter, and updates the spec atomically. Agent stdout is never saved as the audit report; a coherent newer report can be used as a fallback.
+**Artifact ownership:** Poseidon calculates the exact report path before launch and injects it into the prompt for Herdr and local CLI executors (`claude-code`, `codex`, `opencode`). The agent writes that file; Poseidon reads and validates it instead of overwriting it with stdout. If the agent wrote an invalid report, Poseidon fails and leaves the file untouched. Local CLIs fall back to stdout only when they wrote no artifact at all; Herdr requires the report.
 
 **Interactive (experimental):** the existing TUI flow uses `terminal.send(wait: true)` with the **real terminal address as caller**, falling back to `terminal.wait` with the same address. This requires an agent that reports status to Herdr. OpenCode's TUI may report no status and no turn, so an interactive agent that answers and remains open cannot be waited on reliably. Use `launch: headless_in_terminal` for deterministic completion.
 
@@ -340,7 +341,9 @@ Precedence: CLI flags → role → `phase_roles` → API defaults. Herdr uses on
 
 #### Long phases and resumable waiting
 
-A `terminal.wait` timeout is only a check-in, not proof that the agent stopped. Poseidon resumes the wait until `herdr.total_timeout_seconds` (default 3600), polling `terminal.read` every `progress_interval_seconds` and showing the last meaningful output line. Per-phase deadlines can be set with `phase_timeouts`, for example `{"0": 14400, "1a": 7200}`.
+A `terminal.wait` timeout is only a check-in, not proof that the agent stopped. Poseidon resumes the wait until `herdr.total_timeout_seconds` (default 3600), checking in every `min(wait_timeout_seconds, progress_interval_seconds)` (30 seconds by default), polling `terminal.read` and showing the last meaningful output line. Per-phase deadlines can be set with `phase_timeouts`, for example `{"0": 14400, "1a": 7200}`.
+
+Every check-in also scans recent output for fatal provider errors (quota, authentication, missing model). If one appears before an artifact exists, Poseidon kills the terminal and fails with the cause instead of waiting for the total deadline. Override the built-in patterns with `herdr.error_markers`.
 
 If the total deadline is reached, the terminal remains alive. Reattach to the same work with `poseidon run --phase 0 --role tester --resume t19`. A subsequent run automatically reuses a live matching terminal. `machine.exec` is capped at 600 seconds; long phases require `headless_in_terminal`.
 

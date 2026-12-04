@@ -13,6 +13,7 @@ from typing import Any
 import yaml
 
 from poseidon.exceptions import ConfigError, ConfigValidationError
+from poseidon.failures import DEFAULT_FATAL_MARKERS
 from poseidon.model_router import (
     DEFAULT_MODEL_ROUTING,
     PHASE_ALIASES,
@@ -58,6 +59,7 @@ class ConfigManager:
         "total_timeout_seconds": 3600.0,
         "progress_interval_seconds": 30.0,
         "phase_timeouts": {},
+        "error_markers": list(DEFAULT_FATAL_MARKERS),
     }
     _HERDR_TYPES = {
         "executable": str,
@@ -75,6 +77,7 @@ class ConfigManager:
         "total_timeout_seconds": (int, float),
         "progress_interval_seconds": (int, float),
         "phase_timeouts": dict,
+        "error_markers": list,
     }
 
     def __init__(self, config_path: str | Path | None = None) -> None:
@@ -289,6 +292,15 @@ class ConfigManager:
                     raise ConfigValidationError(
                         f"Herdr phase '{phase}' timeout must be greater than zero"
                     )
+
+        error_markers = herdr.get("error_markers")
+        if error_markers is not None and any(
+            not isinstance(marker, str) or not marker.strip()
+            for marker in error_markers
+        ):
+            raise ConfigValidationError(
+                "Herdr 'error_markers' must contain only non-empty strings"
+            )
 
         for key, expected_type in self._HERDR_TYPES.items():
             value = herdr.get(key)

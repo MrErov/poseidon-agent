@@ -196,7 +196,7 @@ class PhaseRunner:
 
         artifact_path = (
             self._artifact_path(phase_kind, spec_file, context_file)
-            if executor == "herdr"
+            if executor == "herdr" or executor in _LOCAL_EXECUTORS
             else None
         )
 
@@ -284,6 +284,21 @@ class PhaseRunner:
                 style="green",
                 markup=False,
             )
+        elif executor in _LOCAL_EXECUTORS and artifact_path is not None:
+            # A local CLI owns its artifact: never overwrite the file it wrote.
+            owned_path = self.execution_engine.delegator.last_artifact_path
+            if owned_path is not None:
+                artifact_path = owned_path
+                self.console.print(
+                    f"✅ Kept the artifact written by {executor}: "
+                    f"{self._display_path(artifact_path)}",
+                    style="green",
+                    markup=False,
+                )
+            else:
+                artifact_path = self._save_artifact(
+                    phase_kind, content, spec_file, context_file
+                )
         else:
             artifact_path = self._save_artifact(phase_kind, content, spec_file, context_file)
         if phase_kind in {"goldfish", "odd", "drift", "tdd"}:
