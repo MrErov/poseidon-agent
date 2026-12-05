@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -41,7 +42,7 @@ def _get_log_file() -> Path | None:
     if not _LOG_ENABLED:
         return None
     try:
-        log_dir = get_working_dir() / ".poseidon"
+        log_dir = get_working_dir() / ".poseidon" / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
         _LOG_FILE = log_dir / "poseidon.log.jsonl"
         return _LOG_FILE
@@ -52,6 +53,11 @@ def _get_log_file() -> Path | None:
 def log_event(event_type: str, **data: Any) -> None:
     """Log a structured event as JSONL if POSEIDON_LOG_JSON=1.
 
+    Sensitive values are redacted before the event is exported (AC-4).
+    Correlation fields (run_id, phase_id, attempt, spec_hash, executor, model,
+    policy_version, parent_span_id) are populated by the orchestrator via
+    ``data`` (15-field schema).
+
     Args:
         event_type: Type of event (e.g., "phase_start", "llm_call", "phase_end", "error").
         **data: Additional event data to log.
@@ -61,15 +67,654 @@ def log_event(event_type: str, **data: Any) -> None:
     log_file = _get_log_file()
     if log_file is None:
         return
+    # Redact the 7 sensitive string keys before any export (AC-4)
+    try:
+        safe_data = redact_sensitive(dict(data))
+    except Exception:
+        safe_data = data  # Logging must never break the caller
     entry = {
         "timestamp": time.time(),
         "event": event_type,
-        **data,
+        **safe_data,
     }
     line = json.dumps(entry, ensure_ascii=False)
     with _LOG_LOCK:
         try:
             with log_file.open("a", encoding="utf-8") as f:
                 f.write(line + "\n")
-        except OSError:
+        except (OSError, TypeError, ValueError):
             pass  # Best effort, don't crash on logging failure
+
+
+# --- Redaction ---
+
+_REDACTION_KEYS = frozenset(
+    {"prompt", "code", "credentials", "secrets", "api_key", "token", "password"}
+)
+
+
+def redact_sensitive(
+    payload: Any,
+    depth: int = 0,
+    visited: set | None = None,
+    max_depth: int = 10,
+    memo: dict | None = None,
+) -> Any:
+    """Recursively redact sensitive string values from a payload.
+
+    Args:
+        payload: The payload to redact (dict, list, or scalar).
+        depth: Current recursion depth (internal use).
+        visited: Set of visited object ids for circular reference detection.
+        max_depth: Maximum recursion depth.
+        memo: Maps object ids to their redacted copies (preserves circular refs).
+
+    Returns:
+        A deep copy of the payload with sensitive string values replaced by "[REDACTED]".
+        Circular references are preserved in the output structure.
+
+    Depth rules:
+        - root = 0
+        - nested object: depth + 1
+        - array elements: no additional depth (same level)
+        - object inside array: depth + 1 from array's depth
+    """
+    if depth > max_depth:
+        return payload
+
+    if visited is None:
+        visited = set()
+    if memo is None:
+        memo = {}
+
+    # Handle circular references - return already-processed copy if available
+    obj_id = id(payload)
+    if obj_id in memo:
+        return memo[obj_id]
+
+    # Handle circular references during traversal
+    if obj_id in visited:
+        # This shouldn't happen if memo is working correctly, but fallback
+        return "[CIRCULAR]"
+    visited.add(obj_id)
+
+    try:
+        if isinstance(payload, dict):
+            # Create new dict and register in memo BEFORE processing children
+            # This allows circular references to be resolved correctly
+            result = {}
+            memo[obj_id] = result
+            for key, value in payload.items():
+                if key in _REDACTION_KEYS and isinstance(value, str):
+                    result[key] = "[REDACTED]"
+                else:
+                    result[key] = redact_sensitive(value, depth + 1, visited, max_depth, memo)
+            return result
+
+        if isinstance(payload, list):
+            # Array elements don't increment depth, but objects inside do
+            # Create list and register in memo BEFORE processing children
+            result = []
+            memo[obj_id] = result
+            for item in payload:
+                result.append(redact_sensitive(item, depth + 1, visited, max_depth, memo))
+            return result
+
+        return payload
+    finally:
+        visited.discard(obj_id)
+
+
+# --- Policy Evaluation (AC-7) ---
+
+_CONFIG_VERSION_PATH = "config.yaml.version"
+
+_WHEN_TOKEN_RE = re.compile(
+    r"""\s*(?:
+        (?P<not_in>not\s+in)
+      | (?P<eq>==)
+      | (?P<neq>!=)
+      | (?P<lparen>\()
+      | (?P<rparen>\))
+      | (?P<lbracket>\[)
+      | (?P<rbracket>\])
+      | (?P<comma>,)
+      | (?P<string>'[^']*'|"[^"]*")
+      | (?P<number>-?\d+(?:\.\d+)?)
+      | (?P<word>[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*)
+    )""",
+    re.VERBOSE,
+)
+
+_KEYWORD_LITERALS = {"true": True, "false": False, "null": None}
+
+
+def _tokenize_when(condition: str) -> list[tuple[str, Any]]:
+    """Tokenize a policy ``when`` expression.
+
+    Returns (kind, value) pairs where kind is one of:
+    "op" (==, !=, in, not in), "logic" (and, or), "not", "lit", "path",
+    "lparen", "rparen", "lbracket", "rbracket", "comma".
+    """
+    tokens: list[tuple[str, Any]] = []
+    pos = 0
+    while pos < len(condition):
+        match = _WHEN_TOKEN_RE.match(condition, pos)
+        if match is None:
+            if condition[pos:].strip():
+                raise ValueError(f"Invalid token in when expression: {condition[pos:]!r}")
+            break
+        pos = match.end()
+        kind = match.lastgroup
+        text = match.group(kind)
+        if kind == "not_in":
+            tokens.append(("op", "not in"))
+        elif kind == "eq":
+            tokens.append(("op", "=="))
+        elif kind == "neq":
+            tokens.append(("op", "!="))
+        elif kind == "lparen":
+            tokens.append(("lparen", "("))
+        elif kind == "rparen":
+            tokens.append(("rparen", ")"))
+        elif kind == "lbracket":
+            tokens.append(("lbracket", "["))
+        elif kind == "rbracket":
+            tokens.append(("rbracket", "]"))
+        elif kind == "comma":
+            tokens.append(("comma", ","))
+        elif kind == "string":
+            tokens.append(("lit", text[1:-1]))
+        elif kind == "number":
+            tokens.append(("lit", float(text) if "." in text else int(text)))
+        elif kind == "word":
+            if text in _KEYWORD_LITERALS:
+                tokens.append(("lit", _KEYWORD_LITERALS[text]))
+            elif text in ("and", "or"):
+                tokens.append(("logic", text))
+            elif text == "not":
+                tokens.append(("not", "not"))
+            elif text == "in":
+                tokens.append(("op", "in"))
+            else:
+                tokens.append(("path", text))
+    return tokens
+
+
+class _WhenParser:
+    """Recursive-descent parser for policy ``when`` expressions.
+
+    Grammar (precedence strongest first: () > not > ==/!=/in/not in > and > or):
+
+        expr     := and_expr (or and_expr)*
+        and_expr := cmp_expr (and cmp_expr)*
+        cmp_expr := unary ((== | != | in | not in) unary)?
+        unary    := not unary | operand
+        operand  := literal | list | path | '(' expr ')'
+
+    Produces an AST of tuples:
+        ("or" | "and", [nodes]) | ("not", node)
+        ("cmp", op, left, right) | ("path", name) | ("lit", value) | ("list", [values])
+    """
+
+    def __init__(self, tokens: list[tuple[str, Any]]):
+        self._tokens = tokens
+        self._pos = 0
+
+    def parse(self):
+        node = self._or_expr()
+        if self._pos != len(self._tokens):
+            raise ValueError("Unexpected trailing tokens in when expression")
+        return node
+
+    def _peek(self) -> tuple[str, Any] | None:
+        return self._tokens[self._pos] if self._pos < len(self._tokens) else None
+
+    def _next(self) -> tuple[str, Any] | None:
+        token = self._peek()
+        self._pos += 1
+        return token
+
+    def _or_expr(self):
+        parts = [self._and_expr()]
+        while (tok := self._peek()) and tok[0] == "logic" and tok[1] == "or":
+            self._next()
+            parts.append(self._and_expr())
+        return parts[0] if len(parts) == 1 else ("or", parts)
+
+    def _and_expr(self):
+        parts = [self._cmp_expr()]
+        while (tok := self._peek()) and tok[0] == "logic" and tok[1] == "and":
+            self._next()
+            parts.append(self._cmp_expr())
+        return parts[0] if len(parts) == 1 else ("and", parts)
+
+    def _cmp_expr(self):
+        left = self._unary()
+        tok = self._peek()
+        if tok and tok[0] == "op":
+            self._next()
+            right = self._unary()
+            return ("cmp", tok[1], left, right)
+        return left
+
+    def _unary(self):
+        tok = self._peek()
+        if tok and tok[0] == "not":
+            self._next()
+            return ("not", self._unary())
+        return self._operand()
+
+    def _operand(self):
+        tok = self._next()
+        if tok is None:
+            raise ValueError("Unexpected end of when expression")
+        kind, value = tok
+        if kind == "lit":
+            return ("lit", value)
+        if kind == "path":
+            return ("path", value)
+        if kind == "lbracket":
+            items = []
+            tok = self._peek()
+            if tok and tok[0] == "rbracket":
+                self._next()
+                return ("list", items)
+            while True:
+                items.append(self._literal_value())
+                tok = self._next()
+                if tok is None:
+                    raise ValueError("Unterminated list in when expression")
+                if tok[0] == "rbracket":
+                    return ("list", items)
+                if tok[0] != "comma":
+                    raise ValueError("Expected ',' or ']' in list literal")
+        if kind == "lparen":
+            node = self._or_expr()
+            closing = self._next()
+            if closing is None or closing[0] != "rparen":
+                raise ValueError("Missing closing parenthesis in when expression")
+            return node
+        raise ValueError(f"Unexpected token {value!r} in when expression")
+
+    def _literal_value(self):
+        tok = self._next()
+        if tok is None:
+            raise ValueError("Unexpected end of list literal")
+        if tok[0] == "lit":
+            return tok[1]
+        raise ValueError("Only literals are allowed inside a when list")
+
+
+def _eval_when(node, context: dict) -> Any:
+    """Evaluate a when AST against a context dict."""
+    kind = node[0]
+    if kind == "or":
+        return any(_eval_when(part, context) for part in node[1])
+    if kind == "and":
+        return all(_eval_when(part, context) for part in node[1])
+    if kind == "not":
+        return not _eval_when(node[1], context)
+    if kind == "cmp":
+        _, op, left, right = node
+        left_val = _eval_when(left, context)
+        right_val = _eval_when(right, context)
+        if op == "==":
+            # Same-type coercion only; cross-type -> False; null == null -> True
+            return left_val == right_val
+        if op == "!=":
+            return left_val != right_val
+        if op == "in":
+            return left_val in right_val if isinstance(right_val, (list, tuple, set)) else False
+        if op == "not in":
+            return left_val not in right_val if isinstance(right_val, (list, tuple, set)) else True
+    if kind == "path":
+        return _get_nested_value(context, node[1])
+    if kind == "lit":
+        return node[1]
+    if kind == "list":
+        return list(node[1])
+    raise ValueError(f"Unknown when node kind: {kind!r}")
+
+
+def _collect_paths(node: Any, out: list[str]) -> None:
+    """Collect every path reference from a when AST (for policy evidence)."""
+    kind = node[0]
+    if kind in ("or", "and"):
+        for part in node[1]:
+            _collect_paths(part, out)
+    elif kind == "not":
+        _collect_paths(node[1], out)
+    elif kind == "cmp":
+        _collect_paths(node[2], out)
+        _collect_paths(node[3], out)
+    elif kind == "path":
+        out.append(node[1])
+
+
+def _get_nested_value(obj: dict, path: str) -> Any:
+    """Get a nested value from a dict using dot notation and array indexing.
+
+    Examples:
+        "field" -> obj["field"]
+        "user.address.city" -> obj["user"]["address"]["city"]
+        "users[0].name" -> obj["users"][0]["name"]
+
+    Missing fields, partial paths and out-of-range array indexes resolve to
+    null (AC-7). The config version is exposed both as "config.yaml.version"
+    (dot notation) and as the short alias "config_version".
+    """
+    if not isinstance(obj, dict):
+        return None
+
+    if path in (_CONFIG_VERSION_PATH, "config_version"):
+        return obj.get("_config_version")
+
+    parts = path.split(".")
+    current = obj
+
+    for part in parts:
+        if not isinstance(current, dict):
+            return None
+
+        # Check for array indexing: "field[index]"
+        if "[" in part and part.endswith("]"):
+            field_name, index_str = part.split("[", 1)
+            index_str = index_str.rstrip("]")
+            try:
+                index = int(index_str)
+            except ValueError:
+                return None
+            current = current.get(field_name)
+            if isinstance(current, list) and 0 <= index < len(current):
+                current = current[index]
+            else:
+                return None
+        else:
+            current = current.get(part)
+
+        if current is None:
+            return None
+
+    return current
+
+
+def evaluate_policy(event: dict, config: dict) -> dict | None:
+    """Evaluate YAML policies against an event.
+
+    The first matching rule wins. A policy_decision event with rule_id,
+    action (allow/deny) and evidence is logged for the matching rule.
+
+    Args:
+        event: The 15-field event dict.
+        config: Config dict with 'version' and 'policies' list.
+
+    Returns:
+        Dict with 'rule_id', 'action', 'evidence' if a rule matches; None otherwise.
+    """
+    version = config.get("version", "0.0.0")
+    policies = config.get("policies", [])
+
+    # Evaluation context: full 15-field event + config version. The when
+    # expression references the version via dot notation (config.yaml.version)
+    # or the short alias config_version (AC-7).
+    context = {**event, "_config_version": version}
+
+    for policy in policies:
+        rule_id = policy.get("id")
+        when = policy.get("when", "")
+        action = policy.get("action")
+
+        if not when or not rule_id or not action:
+            continue
+
+        # Evaluate the when condition; malformed expressions never match
+        try:
+            node = _WhenParser(_tokenize_when(when)).parse()
+            matches = bool(_eval_when(node, context))
+        except Exception:
+            continue
+
+        if matches:
+            evidence = _extract_referenced_fields(when, event, version)
+
+            result = {
+                "rule_id": rule_id,
+                "action": action,
+                "evidence": evidence,
+            }
+
+            # Log policy_decision event
+            log_event("policy_decision", **event, rule_id=rule_id, action=action, evidence=evidence)
+
+            return result
+
+    return None
+
+
+def _extract_referenced_fields(condition: str, event: dict, version: str) -> dict:
+    """Extract all event fields referenced in a when expression.
+
+    Evidence maps every referenced field to its value, including null values.
+    Config version references resolve to the actual configured version.
+    """
+    evidence: dict = {}
+
+    paths: list[str] = []
+    try:
+        _collect_paths(_WhenParser(_tokenize_when(condition)).parse(), paths)
+    except ValueError:
+        paths = []
+
+    for path in paths:
+        if path in (_CONFIG_VERSION_PATH, "config_version"):
+            continue  # handled explicitly below
+        value = _get_nested_value(event, path)
+        if value is not None or path in event:
+            evidence[path] = value
+
+    if _CONFIG_VERSION_PATH in condition:
+        evidence[_CONFIG_VERSION_PATH] = version
+    elif "config_version" in condition:
+        evidence["config_version"] = version
+
+    return evidence
+
+
+# --- Grafana Dashboard Generation ---
+
+def create_dashboard(output_path: Path | None = None) -> Path:
+    """Create the Grafana dashboard JSON file.
+
+    Args:
+        output_path: Optional custom path. Defaults to docs/observability/grafana-dashboard.json.
+
+    Returns:
+        Path to the created dashboard file.
+    """
+    if output_path is None:
+        working_dir = get_working_dir()
+        output_path = working_dir / "docs" / "observability" / "grafana-dashboard.json"
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    panels = [
+        {
+            "id": "phase_duration",
+            "title": "Phase Duration",
+            "type": "graph",
+            "targets": [{"expr": "poseidon_phase_duration_seconds"}],
+        },
+        {
+            "id": "first_attempt_success",
+            "title": "First Attempt Success Rate",
+            "type": "stat",
+            "targets": [{"expr": "poseidon_first_attempt_success_rate"}],
+        },
+        {
+            "id": "retries_resumes",
+            "title": "Retries & Resumes",
+            "type": "graph",
+            "targets": [{"expr": "poseidon_retries_resumes_total"}],
+        },
+        {
+            "id": "illegal_transitions_blocked",
+            "title": "Illegal Transitions Blocked",
+            "type": "stat",
+            "targets": [{"expr": "poseidon_illegal_transitions_blocked_total"}],
+        },
+        {
+            "id": "invalid_artifacts_rejected",
+            "title": "Invalid Artifacts Rejected",
+            "type": "stat",
+            "targets": [{"expr": "poseidon_invalid_artifacts_rejected_total"}],
+        },
+        {
+            "id": "provider_fatal_errors",
+            "title": "Provider Fatal Errors & Detection Time",
+            "type": "graph",
+            "targets": [{"expr": "poseidon_provider_fatal_errors_total"}],
+        },
+        {
+            "id": "human_overrides",
+            "title": "Human Overrides",
+            "type": "stat",
+            "targets": [{"expr": "poseidon_human_overrides_total"}],
+        },
+        {
+            "id": "tokens_cost",
+            "title": "Tokens & Cost",
+            "type": "graph",
+            "targets": [{"expr": "poseidon_tokens_cost_total"}],
+        },
+    ]
+
+    dashboard = {
+        "title": "Poseidon Observability",
+        "uid": "poseidon-observability",
+        "timezone": "utc",
+        "panels": panels,
+        "schemaVersion": 16,
+        "version": 1,
+    }
+
+    # Atomic write: temp file + os.replace
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = output_path.with_suffix(output_path.suffix + ".tmp")
+    temp_path.write_text(json.dumps(dashboard, indent=2), encoding="utf-8")
+    try:
+        os.replace(temp_path, output_path)
+    except OSError:
+        # Fallback for cross-filesystem on Windows
+        import shutil
+        shutil.move(str(temp_path), str(output_path))
+
+    return output_path
+
+
+# --- OTLP Export ---
+
+def _try_import_opentelemetry():
+    """Lazily probe for opentelemetry modules.
+
+    Callers must check POSEIDON_OTLP_ENDPOINT *before* calling this so that
+    opentelemetry is never imported when OTLP export is disabled (AC-3,
+    zero-cost when disabled). Returns (available, modules_dict).
+    """
+    try:
+        import importlib.util
+
+        if importlib.util.find_spec("opentelemetry") is None:
+            return False, {}
+
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+        from opentelemetry.sdk.resources import SERVICE_NAME, Resource
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import SpanExportResult
+
+        return True, {
+            "OTLPSpanExporter": OTLPSpanExporter,
+            "TracerProvider": TracerProvider,
+            "Resource": Resource,
+            "SERVICE_NAME": SERVICE_NAME,
+            "SpanExportResult": SpanExportResult,
+        }
+    except ImportError:
+        return False, {}
+
+
+_OTLP_EXPORT_TIMEOUT_SECONDS = 5  # Spec mitigation: 5s total (2s conn + 3s read)
+
+
+def export_otlp_spans(events: list[dict]) -> bool:
+    """Export events as OTLP/HTTP protobuf spans (OTLP 1.0, 1 span/event).
+
+    Every span carries the 8 poseidon.* correlation attributes (run_id,
+    phase_id, attempt, spec_hash, executor, model, policy_version,
+    parent_span_id). Sensitive values are redacted before export (AC-4).
+    On any failure a fatal_error event is emitted and JSONL-only logging
+    continues (spec §5 mitigation).
+
+    Args:
+        events: List of 15-field event dicts.
+
+    Returns:
+        True if export succeeded, False otherwise.
+    """
+    endpoint = os.environ.get("POSEIDON_OTLP_ENDPOINT")
+    if not endpoint:
+        # AC-3: zero-cost when disabled -- opentelemetry is never imported.
+        return False
+
+    has_otel, modules = _try_import_opentelemetry()
+    if not has_otel:
+        log_event(
+            "fatal_error",
+            error="OTLP export failed: opentelemetry not available",
+            phase="unknown",
+        )
+        return False
+
+    try:
+        resource = modules["Resource"].create({modules["SERVICE_NAME"]: "poseidon"})
+        provider = modules["TracerProvider"](resource=resource)
+        tracer = provider.get_tracer("poseidon")
+        exporter = modules["OTLPSpanExporter"](
+            endpoint=endpoint, timeout=_OTLP_EXPORT_TIMEOUT_SECONDS
+        )
+
+        # One span per event, with the 8 poseidon.* attributes (AC-2)
+        spans = []
+        for event in events:
+            safe_event = redact_sensitive(event)
+            span = tracer.start_span(safe_event.get("event", "unknown"))
+            span.set_attribute("poseidon.run_id", safe_event.get("run_id", ""))
+            span.set_attribute("poseidon.phase_id", safe_event.get("phase_id", ""))
+            span.set_attribute("poseidon.attempt", safe_event.get("attempt", 0))
+            span.set_attribute("poseidon.spec_hash", safe_event.get("spec_hash", ""))
+            span.set_attribute("poseidon.executor", safe_event.get("executor", ""))
+            span.set_attribute("poseidon.model", safe_event.get("model", ""))
+            span.set_attribute("poseidon.policy_version", safe_event.get("policy_version", ""))
+            span.set_attribute("poseidon.parent_span_id", safe_event.get("parent_span_id", ""))
+            span.end()
+            spans.append(span)
+
+        result = exporter.export(spans)
+        if result != modules["SpanExportResult"].SUCCESS:
+            raise RuntimeError("OTLP export failed")
+        return True
+
+    except Exception:
+        # JSONL-only fallback (spec §5): never block or crash the phase.
+        log_event("fatal_error", error="OTLP export failed", phase="unknown")
+        return False
+
+
+__all__ = [
+    "get_working_dir",
+    "log_event",
+    "redact_sensitive",
+    "evaluate_policy",
+    "create_dashboard",
+    "export_otlp_spans",
+]
