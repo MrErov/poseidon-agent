@@ -37,7 +37,7 @@ def test_demo_uses_the_real_state_machine_gate(monkeypatch) -> None:
 
     assert result.exit_code == 0, result.output
     assert len(calls) == 2
-    assert calls[0][1] == {"audited", "approved"}
+    assert calls[0][1] == {"audited", "approved", "implemented"}
 
 
 def test_demo_ignores_a_configured_graphify_endpoint(monkeypatch) -> None:

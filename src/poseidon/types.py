@@ -44,7 +44,11 @@ _STATUS_PATTERN = re.compile(
     r"^status[ \t]*:[ \t]*(?P<value>[^#\r\n]+?)[ \t]*(?:#.*)?$",
     re.IGNORECASE | re.MULTILINE,
 )
-_ALLOWED_GATE_STATUSES = {SpecStatus.AUDITED.value, SpecStatus.APPROVED.value}
+_ALLOWED_GATE_STATUSES = {
+    SpecStatus.AUDITED.value,
+    SpecStatus.APPROVED.value,
+    SpecStatus.IMPLEMENTED.value,
+}
 _LOCAL_EXECUTORS = {"claude-code", "codex", "opencode"}
 _PHASE_ALIASES: dict[str, str] = {
     "0": "00-context-bootstrap.md",

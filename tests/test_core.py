@@ -852,6 +852,27 @@ def test_tdd_phase_transitions_audited_spec_to_implemented(
     assert "Poseidon will apply the state transition itself" in prompt
 
 
+def test_tdd_phase_allows_reentry_on_implemented_spec(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An implemented spec can re-enter TDD without a gate error."""
+    _, spec_file = _write_inputs(tmp_path, phase="2", spec_name="specs/US-002.spec.md")
+    spec_file.write_text(
+        "---\nstatus: implemented\ndrift_report: pending\n---\n# US-002\n",
+        encoding="utf-8",
+    )
+    output = StringIO()
+    runner = _runner(tmp_path, monkeypatch, output)
+
+    with patch(
+        "poseidon.core.litellm.completion", return_value=_response("# TDD reentry")
+    ):
+        runner.run("2", str(spec_file), "modelo")
+
+    assert "status: implemented" in spec_file.read_text(encoding="utf-8")
+    assert "already in status: implemented" in output.getvalue()
+
+
 def test_tdd_phase_tolerates_agent_applied_implemented_status(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
