@@ -342,18 +342,18 @@ class TestRunCorrelationIntegration:
 class TestOTLPBuffer:
     """T-4 and T-5: buffering is run-scoped and independent of JSONL."""
 
-    def test_spans_exported_with_jsonl_off_and_write_failure(
+    def test_spans_exported_with_jsonl_off(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         spec = _phase_inputs(tmp_path)
         monkeypatch.setenv("POSEIDON_OTLP_ENDPOINT", "http://collector:4318/v1/traces")
-        monkeypatch.setattr(utils, "_get_log_file", Mock(side_effect=OSError("denied")))
         batches, _ = _enable_fake_otel(monkeypatch, [True])
         runner = _runner(tmp_path, monkeypatch, StringIO())
 
         with patch("poseidon.core.litellm.completion", return_value=_response()):
             runner.run("1b", str(spec), "modelo")
 
+        assert _events(tmp_path) == []
         assert len(batches) == 1
         spans = batches[0]
         assert [span.name for span in spans] == [
@@ -378,6 +378,29 @@ class TestOTLPBuffer:
             assert span.attributes["poseidon.phase_id"] == "1b"
             assert span.attributes["poseidon.executor"] == "api"
             assert span.attributes["poseidon.model"] == "modelo"
+
+    def test_jsonl_write_failure_does_not_block_otlp(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec = _phase_inputs(tmp_path)
+        monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
+        monkeypatch.setenv("POSEIDON_OTLP_ENDPOINT", "http://collector:4318/v1/traces")
+        monkeypatch.setattr(utils, "_get_log_file", Mock(side_effect=OSError("denied")))
+        batches, _ = _enable_fake_otel(monkeypatch, [True])
+        runner = _runner(tmp_path, monkeypatch, StringIO())
+
+        with patch("poseidon.core.litellm.completion", return_value=_response()):
+            result = runner.run("1b", str(spec), "modelo")
+
+        assert result == _REPORT
+        assert _events(tmp_path) == []
+        assert len(batches) == 1
+        assert [span.name for span in batches[0]] == [
+            "phase_start",
+            "llm_call",
+            "llm_response",
+            "phase_end",
+        ]
 
     def test_flush_clears_and_no_endpoint_is_noop(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
