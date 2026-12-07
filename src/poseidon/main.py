@@ -22,6 +22,7 @@ from poseidon.config_manager import (
 from poseidon.console import configure_utf8_output
 from poseidon.exceptions import GateError, PoseidonError
 from poseidon.herdr_delegator import HerdrDelegator
+from poseidon.hygiene import apply_moves, plan_audit_archive, plan_scratch_archive
 from poseidon.mcp_manager import (
     get_config_paths,
     list_all_mcps,
@@ -30,6 +31,7 @@ from poseidon.mcp_manager import (
 from poseidon.spec_state_machine import SpecStateMachine
 from poseidon.utils import get_working_dir
 from poseidon.version import get_version
+from poseidon.workspace import WorkspaceConfig, WorkspaceManager
 
 app = typer.Typer(
     name="poseidon",
@@ -643,6 +645,13 @@ def run_phase(
             help="Launch the interactive wizard to choose phase, spec, and role.",
         ),
     ] = False,
+    force: Annotated[
+        bool,
+        typer.Option(
+            "--force",
+            help="Allow another Goldfish audit after the round limit.",
+        ),
+    ] = False,
 ) -> None:
     """Execute a phase through LiteLLM or a local CLI."""
     # Imported here so unrelated commands do not pay litellm's startup cost.
@@ -698,6 +707,7 @@ def run_phase(
                     executor=executor,
                     herdr_agent=selected_herdr_agent,
                     resume_session=resume,
+                    force=force,
                 )
                 return
             else:
@@ -713,6 +723,7 @@ def run_phase(
             context_path=context,
             executor=executor,
             herdr_agent=selected_herdr_agent,
+            force=force,
         )
     except GateError as exc:
         error_console.print(str(exc), style="bold red", markup=False)
@@ -720,6 +731,168 @@ def run_phase(
     except PoseidonError as exc:
         error_console.print(f"[bold red]Error:[/bold red] [red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1) from None
+
+
+@app.command("clean")
+def clean_command(
+    audits: Annotated[
+        bool,
+        typer.Option(
+            "--audits/--no-audits",
+            help="Archive superseded Goldfish audit rounds.",
+        ),
+    ] = True,
+    scratch: Annotated[
+        bool,
+        typer.Option(
+            "--scratch/--no-scratch",
+            help="Archive root-level agent scratch files.",
+        ),
+    ] = True,
+    apply: Annotated[
+        bool,
+        typer.Option(
+            "--apply",
+            help="Move files; without it, only show the plan.",
+        ),
+    ] = False,
+) -> None:
+    """Archive superseded audits and scratch files under .poseidon/archive/."""
+    _configure_utf8_output()
+    console = Console()
+    working_dir = get_working_dir()
+    moves = []
+    if audits:
+        moves.extend(plan_audit_archive(working_dir / "specs"))
+    if scratch:
+        moves.extend(plan_scratch_archive(working_dir))
+
+    if not moves:
+        console.print("Nothing to clean.")
+        return
+
+    table = Table(title="🔱 Poseidón clean", show_header=True, header_style="bold cyan")
+    table.add_column("File")
+    table.add_column("Archive")
+    table.add_column("Reason")
+    for move in moves:
+        table.add_row(str(move.source), str(move.destination), move.reason)
+    console.print(table)
+
+    if not apply:
+        console.print(
+            f"\nDry run: {len(moves)} file(s). Rerun with --apply to move them."
+        )
+        return
+
+    applied = apply_moves(moves)
+    console.print(
+        f"✅ Archived {len(applied)} file(s) under "
+        f"{working_dir / '.poseidon' / 'archive'}."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Workspace commands (US-004)
+# ---------------------------------------------------------------------------
+
+
+def _load_workspace_config() -> WorkspaceConfig:
+    """Load and normalize workspace config from config.yaml."""
+    from poseidon.config_manager import ConfigManager
+
+    data = ConfigManager().load()
+    raw = data.get("workspace")
+    return WorkspaceConfig.normalize(raw)
+
+
+@app.command("workspace")
+def workspace_command(
+    action: Annotated[
+        str,
+        typer.Argument(help="Action: init, export, check"),
+    ],
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Overwrite unowned regular files during export."),
+    ] = False,
+) -> None:
+    """Manage the opt-in ICM/Obsidian workspace mirror (US-004)."""
+    _configure_utf8_output()
+    console = Console()
+
+    try:
+        config = _load_workspace_config()
+    except (ConfigError, ValueError) as exc:
+        error_console.print(
+            f"[bold red]Configuration error:[/bold red] {escape(str(exc))}"
+        )
+        raise typer.Exit(code=1) from None
+
+    if config.export == "none":
+        console.print("workspace: export is 'none' — no operation")
+        return
+
+    if not config.root:
+        error_console.print("[bold red]Error:[/bold red] workspace.root not configured")
+        raise typer.Exit(code=1)
+
+    repo_root = get_working_dir().resolve()
+
+    try:
+        manager = WorkspaceManager(config, repo_root=repo_root)
+    except PoseidonError as e:
+        error_console.print(f"[bold red]Error:[/bold red] {escape(str(e))}")
+        raise typer.Exit(code=1) from None
+
+    try:
+        if action == "init":
+            stats = manager.init()
+            console.print(
+                f"workspace: ok {config.root} (repo_root: {repo_root})"
+            )
+            _report_scaffold_skips(stats)
+
+        elif action == "export":
+            stats = manager.export(force=force)
+            console.print(
+                f"workspace: ok {config.root} (repo_root: {repo_root})"
+            )
+            _report_scaffold_skips(stats)
+            if stats.stale_skipped:
+                for msg in stats.stale_skipped:
+                    error_console.print(f"skip: {escape(msg)}")
+            if stats.unmapped_links:
+                for msg in stats.unmapped_links:
+                    error_console.print(f"unmapped: {escape(msg)}")
+            if stats.omitted_links:
+                for msg in stats.omitted_links:
+                    error_console.print(f"omitted: {escape(msg)}")
+
+        elif action == "check":
+            errors = manager.check()
+            if errors:
+                for err in errors:
+                    error_console.print(escape(err))
+                raise typer.Exit(code=1)
+            console.print(
+                f"workspace: ok {config.root} (repo_root: {repo_root})"
+            )
+
+        else:
+            error_console.print(
+                f"[bold red]Error:[/bold red] Unknown workspace action: {action}"
+            )
+            raise typer.Exit(code=1)
+    except PoseidonError as exc:
+        error_console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+        raise typer.Exit(code=1) from None
+
+
+def _report_scaffold_skips(stats) -> None:
+    """Print scaffold skip diagnostics to stderr."""
+    for msg in getattr(stats, "scaffold_skips", []):
+        error_console.print(f"skip: {escape(msg)}")
 
 
 @app.command("status")
@@ -796,7 +969,15 @@ def tui_command() -> None:
 
 
 @app.command("doctor")
-def doctor_command() -> None:
+def doctor_command(
+    strict: Annotated[
+        bool,
+        typer.Option(
+            "--strict",
+            help="Fail when local hygiene issues are found.",
+        ),
+    ] = False,
+) -> None:
     """Check environment health and report readiness."""
     _configure_utf8_output()
     load_dotenv()
@@ -962,6 +1143,25 @@ def doctor_command() -> None:
                 "[dim]ℹ️[/dim]",
                 f"{env_var} not needed with {local_label}",
             )
+
+    # 7. Local artifact hygiene
+    audit_moves = plan_audit_archive(working_dir / "specs")
+    scratch_moves = plan_scratch_archive(working_dir)
+    if audit_moves or scratch_moves:
+        table.add_row(
+            "Hygiene",
+            "[yellow]⚠️[/yellow]",
+            f"{len(audit_moves)} old audit(s), {len(scratch_moves)} scratch "
+            "file(s); run poseidon clean",
+        )
+        if strict:
+            all_ok = False
+    else:
+        table.add_row(
+            "Hygiene",
+            "[green]✅[/green]",
+            "No local artifacts to archive",
+        )
 
     console.print(table)
     console.print()

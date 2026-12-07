@@ -29,9 +29,13 @@ def get_working_dir() -> Path:
 
 # --- Structured JSONL Logging ---
 
-_LOG_ENABLED = os.environ.get("POSEIDON_LOG_JSON") == "1"
 _LOG_LOCK = threading.Lock()
 _LOG_FILE: Path | None = None
+
+
+def _is_log_enabled() -> bool:
+    """Check if JSONL logging is enabled via environment variable."""
+    return os.environ.get("POSEIDON_LOG_JSON") == "1"
 
 
 def _get_log_file() -> Path | None:
@@ -39,7 +43,7 @@ def _get_log_file() -> Path | None:
     global _LOG_FILE
     if _LOG_FILE is not None:
         return _LOG_FILE
-    if not _LOG_ENABLED:
+    if not _is_log_enabled():
         return None
     try:
         log_dir = get_working_dir() / ".poseidon" / "logs"
@@ -62,7 +66,7 @@ def log_event(event_type: str, **data: Any) -> None:
         event_type: Type of event (e.g., "phase_start", "llm_call", "phase_end", "error").
         **data: Additional event data to log.
     """
-    if not _LOG_ENABLED:
+    if not _is_log_enabled():
         return
     log_file = _get_log_file()
     if log_file is None:

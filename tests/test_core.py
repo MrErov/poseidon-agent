@@ -7,6 +7,7 @@ import pytest
 from rich.console import Console
 
 from poseidon.core import GateError, InputValidationError, PhaseRunner
+from poseidon.spec_state_machine import SpecStateMachine
 
 _PHASE_FILENAMES = {
     "0": "00-context-bootstrap.md",
@@ -130,8 +131,74 @@ def test_goldfish_phase_increments_existing_audit_number(
     artifact = specs_dir / "US-001.audit.2.md"
     assert artifact.is_file()
     assert artifact.read_text(encoding="utf-8") == "## Segunda auditoría"
-    assert (specs_dir / "US-001.audit.1.md").read_text(encoding="utf-8") == "Auditoría previa"
+    archived = tmp_path / ".poseidon" / "archive" / "specs" / "US-001.audit.1.md"
+    assert archived.read_text(encoding="utf-8") == "Auditoría previa"
+    assert not (specs_dir / "US-001.audit.1.md").exists()
     assert "Saved to specs/US-001.audit.2.md" in output.getvalue()
+
+
+def test_goldfish_blocks_a_fourth_round_without_force(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, spec_file = _write_inputs(tmp_path, spec_name="US-001.spec.md")
+    specs_dir = tmp_path / "specs"
+    specs_dir.mkdir()
+    for round_number in (1, 2, 3):
+        (specs_dir / f"US-001.audit.{round_number}.md").write_text(
+            "Auditoría previa", encoding="utf-8"
+        )
+    runner = _runner(tmp_path, monkeypatch, StringIO())
+
+    with patch("poseidon.core.litellm.completion") as completion:
+        with pytest.raises(InputValidationError, match="Goldfish audit limit"):
+            runner.run("1b", str(spec_file), "modelo")
+
+    completion.assert_not_called()
+
+
+def test_goldfish_force_allows_a_fourth_round_and_archives_older_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, spec_file = _write_inputs(tmp_path, spec_name="US-001.spec.md")
+    specs_dir = tmp_path / "specs"
+    specs_dir.mkdir()
+    for round_number in (1, 2, 3):
+        (specs_dir / f"US-001.audit.{round_number}.md").write_text(
+            "Auditoría previa", encoding="utf-8"
+        )
+    output = StringIO()
+    runner = _runner(tmp_path, monkeypatch, output)
+
+    with patch(
+        "poseidon.core.litellm.completion",
+        return_value=_response("## Cuarta auditoría"),
+    ):
+        runner.run("1b", str(spec_file), "modelo", force=True)
+
+    assert (specs_dir / "US-001.audit.4.md").read_text(encoding="utf-8") == (
+        "## Cuarta auditoría"
+    )
+    archive = tmp_path / ".poseidon" / "archive" / "specs"
+    for round_number in (1, 2, 3):
+        assert not (specs_dir / f"US-001.audit.{round_number}.md").exists()
+        assert (archive / f"US-001.audit.{round_number}.md").is_file()
+
+
+def test_goldfish_limit_counts_archived_rounds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, spec_file = _write_inputs(tmp_path, spec_name="US-001.spec.md")
+    specs_dir = tmp_path / "specs"
+    specs_dir.mkdir()
+    (specs_dir / "US-001.audit.2.md").write_text("old", encoding="utf-8")
+    (specs_dir / "US-001.audit.3.md").write_text("old", encoding="utf-8")
+    archive = tmp_path / ".poseidon" / "archive" / "specs"
+    archive.mkdir(parents=True)
+    (archive / "US-001.audit.1.md").write_text("old", encoding="utf-8")
+    runner = _runner(tmp_path, monkeypatch, StringIO())
+
+    with pytest.raises(InputValidationError, match="Goldfish audit limit"):
+        runner.run("1b", str(spec_file), "modelo")
 
 
 @pytest.mark.parametrize(
@@ -178,7 +245,7 @@ def test_goldfish_audited_updates_spec_frontmatter(
         "# Reporte Goldfish sin veredicto",
     ],
 )
-def test_goldfish_rejected_keeps_spec_unchanged(
+def test_goldfish_rejected_keeps_status_and_updates_pointer(
     report: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, spec_file = _write_inputs(tmp_path, spec_name="specs/US-001.spec.md")
@@ -197,7 +264,10 @@ def test_goldfish_rejected_keeps_spec_unchanged(
     with patch("poseidon.core.litellm.completion", return_value=_response(report)):
         runner.run("1b", str(spec_file), "modelo")
 
-    assert spec_file.read_text(encoding="utf-8") == original_spec
+    fields = SpecStateMachine().read_frontmatter_fields(spec_file)
+    assert fields["status"] == "draft"
+    assert fields["goldfish_audit"] == "specs/US-001.audit.1.md"
+    assert "# US-001" in spec_file.read_text(encoding="utf-8")
     assert "⚠️ Audit rejected. The spec remains in draft." in output.getvalue()
     assert (tmp_path / "specs" / "US-001.audit.1.md").is_file()
 
@@ -541,7 +611,7 @@ def test_context_bootstrap_runs_without_spec(
     assert "No input specification was provided" in prompt
 
 
-@pytest.mark.parametrize("phase", ["1a", "1b"])
+@pytest.mark.parametrize("phase", ["1b"])
 def test_graphify_output_is_injected_into_prompt(
     phase: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

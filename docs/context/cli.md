@@ -1,0 +1,51 @@
+# CONTEXT: cli
+
+## Purpose
+Typer-based command-line interface exposing Poseidon's phase orchestration, configuration, MCP management, model inspection, and environment diagnostics.
+
+## Responsibilities
+- Parse CLI arguments and subcommands (`run`, `status`, `demo`, `tui`, `doctor`, `config`, `mcp`, `models`, `workspace`, `clean`)
+- US-004 (planned): `workspace init|export|check` for the opt-in ICM/Obsidian mirror
+- Resolve execution config via ConfigManager (CLI > role > phase role > default precedence)
+- Launch PhaseRunner with resolved executor, model, phase, spec, and context
+- Provide interactive wizard for phase/spec/role selection
+- Manage MCP server registry across agents (opencode, codex, claude)
+- Run environment health checks (`doctor`) and archive local residue (`clean`)
+
+## Public interface
+- `poseidon` — Typer app entry point (`src/poseidon/main.py:app`)
+- `poseidon run` — Execute a phase (core user-facing command); `--force` allows another Goldfish round after the 3-round limit
+- `poseidon status` — Show phases, spec statuses, default role
+- `poseidon demo` — Offline walkthrough ending with blocked gate
+- `poseidon tui` — Launch Textual interactive interface
+- `poseidon doctor` — Environment health check; `--strict` fails on local hygiene residue
+- `poseidon clean` — Archive superseded audits and root scratch files; dry-run by default, `--apply` moves them
+- `poseidon config init` — Interactive config.yaml creation wizard
+- `poseidon mcp list|sync` — MCP registry management
+- `poseidon models list` — Show model routing per role
+- `poseidon workspace init|export [--force]|check` — Manage the opt-in ICM/Obsidian mirror (US-004, planned)
+
+## Dependencies
+- Internal: orchestrator (PhaseRunner), config (ConfigManager), shared_kernel (types, utils, exceptions, console)
+- External: typer, rich, questionary, python-dotenv, textual (for tui command)
+
+## Persistence / State
+- Reads `config.yaml` from working directory
+- Reads `.meta-skills/` for phase cold memory
+- Reads `specs/*.spec.md` for spec discovery
+- Writes `.poseidon/sessions/` for API resume (delegated to orchestrator)
+- Moves local-only residue to `.poseidon/archive/` (`specs/` and `scratch/`); never deletes
+
+## Commands
+- Build: `uv build` (hatchling)
+- Test: `.venv\Scripts\python.exe -m pytest tests/test_cli.py`
+- Run: `poseidon --help` or `uv run poseidon --help`
+
+## Gotchas / Observed tech debt
+- 981 lines in single file; command handlers mixed with wizard logic
+- `_wizard_defaults`, `_prompt_executor`, `_bind_roles_to_executor` are internal helpers not tested in isolation
+- Herdr resume path (`--resume`) only works for `herdr` and `api` executors
+- `config.yaml` path resolution uses `get_working_dir()` which behaves differently in PyInstaller frozen mode
+
+## Last updated
+2026-12-04 (skill 0.1.0)

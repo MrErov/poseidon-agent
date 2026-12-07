@@ -494,3 +494,88 @@ def test_doctor_missing_local_executor_fails(tmp_path: Path, monkeypatch) -> Non
     assert "Codex CLI" in result.output
     assert "not found" in result.output
     assert "POSEIDON_CODEX_BIN" in result.output
+
+
+def test_clean_dry_run_lists_moves_without_touching_files(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    specs_dir = tmp_path / "specs"
+    specs_dir.mkdir()
+    old = specs_dir / "US-001.audit.1.md"
+    old.write_text("old", encoding="utf-8")
+    latest = specs_dir / "US-001.audit.2.md"
+    latest.write_text("latest", encoding="utf-8")
+    scratch = tmp_path / "test_debug.py"
+    scratch.write_text("print('debug')", encoding="utf-8")
+
+    result = cli.invoke(app, ["clean"])
+
+    assert result.exit_code == 0, result.output
+    assert "Dry run: 2 file(s)" in result.output
+    assert old.exists()
+    assert latest.exists()
+    assert scratch.exists()
+
+
+def test_clean_apply_archives_files(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    specs_dir = tmp_path / "specs"
+    specs_dir.mkdir()
+    old = specs_dir / "US-001.audit.1.md"
+    old.write_text("old", encoding="utf-8")
+    latest = specs_dir / "US-001.audit.2.md"
+    latest.write_text("latest", encoding="utf-8")
+    scratch = tmp_path / "test_debug.py"
+    scratch.write_text("print('debug')", encoding="utf-8")
+
+    result = cli.invoke(app, ["clean", "--apply"])
+
+    assert result.exit_code == 0, result.output
+    archive = tmp_path / ".poseidon" / "archive"
+    assert (archive / "specs" / "US-001.audit.1.md").read_text(encoding="utf-8") == "old"
+    assert (archive / "scratch" / "test_debug.py").is_file()
+    assert not old.exists()
+    assert not scratch.exists()
+    assert latest.exists()
+
+
+def _ready_doctor(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    _doctor_workspace(tmp_path, "claude-code")
+    monkeypatch.delenv("NVIDIA_NIM_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr("poseidon.main.load_dotenv", lambda *args, **kwargs: False)
+    monkeypatch.setattr(
+        "poseidon.main.shutil.which",
+        lambda name: "C:/tools/claude.exe" if name == "claude" else None,
+    )
+
+
+def test_doctor_strict_fails_on_hygiene_residue(tmp_path: Path, monkeypatch) -> None:
+    _ready_doctor(tmp_path, monkeypatch)
+    specs_dir = tmp_path / "specs"
+    specs_dir.mkdir()
+    (specs_dir / "US-001.audit.1.md").write_text("old", encoding="utf-8")
+    (specs_dir / "US-001.audit.2.md").write_text("latest", encoding="utf-8")
+
+    result = cli.invoke(app, ["doctor", "--strict"])
+
+    assert result.exit_code == 1, result.output
+    assert "Hygiene" in result.output
+    assert "poseidon clean" in result.output
+
+
+def test_doctor_without_strict_warns_about_hygiene(tmp_path: Path, monkeypatch) -> None:
+    _ready_doctor(tmp_path, monkeypatch)
+    specs_dir = tmp_path / "specs"
+    specs_dir.mkdir()
+    (specs_dir / "US-001.audit.1.md").write_text("old", encoding="utf-8")
+    (specs_dir / "US-001.audit.2.md").write_text("latest", encoding="utf-8")
+
+    result = cli.invoke(app, ["doctor"])
+
+    assert result.exit_code == 0, result.output
+    assert "Hygiene" in result.output
+    assert "poseidon clean" in result.output

@@ -126,6 +126,12 @@ meaningful. Skip it and the whole flow becomes theater.
 Emit it in chat before proceeding. The Navigator reads it. If any path is
 wrong, they stop you.
 
+> 🧹 **No scratch files in the repository root.** Tests live under `tests/`
+> (or the project's test directory). One-off debug scripts, probes, and
+> throwaway notes go to the system temporary directory, never the repo root.
+> `poseidon clean` archives `test_*.py` and `.audit-context-*.md` found at the
+> root, but the goal is not to create them in the first place.
+
 ### Step 3 — RED phase: write all tests, confirm all fail (cost: ~800–1500 tokens)
 
 1. Create or modify the test files derived in Step 2.

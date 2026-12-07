@@ -41,7 +41,15 @@ class ConfigManager:
     _VALID_RUNTIMES = {"api", "herdr"}
     _VALID_MODES = {"persistent", "headless"}
     _VALID_LAUNCHES = {"interactive", "headless_in_terminal"}
-    _TOP_LEVEL_KEYS = {"version", "default_role", "roles", "phase_roles", "herdr", "model_routing"}
+    _TOP_LEVEL_KEYS = {
+        "version",
+        "default_role",
+        "roles",
+        "phase_roles",
+        "herdr",
+        "model_routing",
+        "workspace",
+    }
     _ROLE_KEYS = {"executor", "model", "runtime", "agent", "name_prefix", "herdr"}
     _HERDR_DEFAULTS = {
         "executable": "hc",
@@ -425,6 +433,51 @@ class ConfigManager:
                     raise ConfigValidationError(
                         f"'model_routing.{key}' must be a string"
                     )
+
+        # US-004: workspace validation
+        workspace = data.get("workspace")
+        if workspace is not None:
+            if not isinstance(workspace, dict):
+                raise ConfigValidationError("The 'workspace' section must be a mapping.")
+            export = workspace.get("export", "none")
+            if export not in ("none", "icm", "obsidian"):
+                raise ConfigValidationError(
+                    f"workspace.export must be one of: none, icm, obsidian; got: {export}"
+                )
+            auto = workspace.get("auto")
+            if auto is not None and not isinstance(auto, bool):
+                raise ConfigValidationError("workspace.auto must be a boolean")
+            root = workspace.get("root")
+            if root is not None and not isinstance(root, str):
+                raise ConfigValidationError("workspace.root must be a string")
+            if export != "none" and not root:
+                raise ConfigValidationError("workspace.root is required when export != none")
+            if auto and export == "none":
+                raise ConfigValidationError("workspace.auto: true requires export != none")
+            if root:
+                if not (Path(root).is_absolute() or root.startswith("~")):
+                    raise ConfigValidationError(
+                        "workspace.root must be absolute or ~-prefixed, "
+                        f"got: {root}"
+                    )
+                try:
+                    resolved_root = Path(root).expanduser().resolve()
+                    repo_root = get_working_dir().resolve()
+                except OSError:
+                    resolved_root = None
+                if resolved_root is not None:
+                    inside_repo = resolved_root.is_relative_to(repo_root)
+                    contains_repo = repo_root.is_relative_to(resolved_root)
+                    if inside_repo or contains_repo:
+                        raise ConfigValidationError(
+                            f"workspace.root overlaps repo_root: "
+                            f"{resolved_root} vs {repo_root}"
+                        )
+            unknown_ws = set(workspace.keys()) - {"export", "root", "auto"}
+            if unknown_ws:
+                raise ConfigValidationError(
+                    f"workspace unknown keys: {sorted(unknown_ws)}"
+                )
 
         return data
 

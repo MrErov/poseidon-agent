@@ -1,0 +1,48 @@
+# CONTEXT: orchestrator
+
+## Purpose
+PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, loads cold memory, builds prompts, executes via ExecutionEngine, saves artifacts, and transitions spec state.
+
+## Responsibilities
+- Resolve phase file from `.meta-skills/` using aliases and prefixes
+- Validate Goldfish gate before TDD phase (phase 2)
+- Build message list via PromptBuilder (cold memory + spec + context + graph context + artifact ownership)
+- Execute via ExecutionEngine (API, local CLI, or Herdr)
+- Save session for API executor resume capability
+- Save artifacts atomically (spec, audit, drift, observation)
+- Update spec frontmatter status and report fields on phase completion
+- Emit structured JSONL events via `utils.log_event`
+- **US-004 (planned): auto-export hook** — after `_update_spec_metadata` completes for phase kinds `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`, if `workspace.auto: true` and `workspace.export != none`, run `workspace export` (not `check`); reads final frontmatter values after `_update_spec_metadata` so manifest `goldfish_audit`/`drift_report` reflect post-transition state; failure emits `log_event("error", error="workspace export failed", error_type="workspace_export", phase=<phase>)` and does not affect phase result or artifact
+
+## Public interface
+- `PhaseRunner.__init__` — Accepts optional console, delegator, herdr_delegator, model_router, model_routing
+- `PhaseRunner.run(phase, spec_path, model_name, context_path, executor, herdr_agent, cancel_event, resume_session)` — Main entry point; returns generated content
+- `PhaseRunner._save_session` / `_load_session` — API session persistence
+- `PhaseRunner._save_artifact` — Atomic artifact write
+- `PhaseRunner._update_spec_metadata` — Spec status transition + report linking
+
+## Dependencies
+- Internal: config (ConfigManager), execution (ExecutionEngine), state_machine (SpecStateMachine), prompt (PromptBuilder), artifacts (artifact_prefix, round_for_path, read_owned_artifact), model_router (ModelRouter), shared_kernel (types, utils, exceptions, console)
+- External: rich (Console, Markdown), yaml, threading, pathlib
+
+## Persistence / State
+- Reads `.meta-skills/<phase>.md` cold memory
+- Reads/writes `specs/<spec>.spec.md` and artifacts
+- Reads/writes `.poseidon/sessions/session_<phase>_*.json` for API resume
+- Writes `.poseidon/logs/events.jsonl` via `log_event` (phase_start, llm_call, llm_response, phase_end, error)
+
+## Commands
+- Build: N/A (library module)
+- Test: `.venv\Scripts\python.exe -m pytest tests/test_core.py`
+- Run: Via `poseidon run` CLI command
+
+## Gotchas / Observed tech debt
+- 620 lines; single `run()` method handles 6 phase kinds (`context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`) with branching logic
+- Phase kind resolution via `_phase_kind()` uses filename prefix mapping and string matching
+- Artifact path determination (`_artifact_path`) couples to spec naming convention
+- Session resume for API executor saves full message history; no size limit
+- `log_event` calls scattered; no centralized observability abstraction
+- **US-004 auto-export hook:** adds a new integration point after `_update_spec_metadata`; requires `workspace` config from `ConfigManager`; auto-export runs `export` only (not `check`) and reads spec frontmatter after metadata transition so manifest reflects final `goldfish_audit`/`drift_report`; failure is logged via `log_event` but does not change phase outcome
+
+## Last updated
+2026-12-04 (skill 0.1.0)

@@ -1,28 +1,36 @@
 # Repository Overview
 
-> Fixture ejecutable para el flujo E2E de Poseidón; materializa una API FastAPI mínima en `examples/health_api/` para la historia US-002.
-
 ## Stack
-- Language(s): Python 3.12
-- Frameworks: FastAPI (fixture mínimo; el endpoint `/health` lo añade US-002)
-- Package manager: uv
+- Language(s): Python 3.10+
+- Frameworks: Typer (CLI), Rich (terminal UI), Textual (TUI), LiteLLM (optional API executor), Herdr-core (optional persistent agent delegation)
+- Package manager: uv (hatchling build backend)
 
 ## Bounded contexts
-1. `api` — `docs/context/api.md` — API HTTP JSON consumida por Kubernetes.
+1. `cli` — `src/poseidon/main.py` — Typer-based command-line interface with subcommands for run, status, demo, tui, doctor, config, mcp, models
+2. `orchestrator` — `src/poseidon/core.py` — PhaseRunner coordinates state machine, prompt builder, and execution engine across Keel Nav phases
+3. `config` — `src/poseidon/config_manager.py` — Role/executor/model resolution from optional config.yaml with validation
+4. `execution` — `src/poseidon/execution_engine.py`, `delegator.py`, `herdr_delegator.py` — Runs inference via LiteLLM API or delegates to local CLIs (Claude Code, Codex, OpenCode) or persistent Herdr terminals
+5. `state_machine` — `src/poseidon/spec_state_machine.py` — Manages spec frontmatter, status transitions, and atomic artifact writes
+6. `prompt` — `src/poseidon/prompt_builder.py` — Builds message lists (hot memory) from cold memory, spec, context, graph context, and artifact ownership instructions
+7. `artifacts` — `src/poseidon/artifacts.py` — Validates and reads executor-owned artifacts (audit, drift, observation, spec) with frontmatter verification
+8. `model_router` — `src/poseidon/model_router.py` — Maps phases to orchestration roles (planner, coder, reviewer) and resolves model identifiers
+9. `shared_kernel` — `src/poseidon/types.py`, `utils.py`, `exceptions.py`, `console.py`, `failures.py`, `_litellm.py` — Shared types, utilities, exceptions, logging, and constants used by ≥2 contexts
 
 ## Global commands
 - Install: `uv sync --extra dev`
 - Test: `.venv\Scripts\python.exe -m pytest`
 - Lint: `.venv\Scripts\python.exe -m ruff check .`
+- Run CLI: `poseidon --help` (via `uv run poseidon` or installed binary)
 
 ## Phase 0 status
 - [x] Reconnaissance
-- [x] Contexts detected (1)
+- [x] Contexts detected (9)
 - [x] Per-context documentation
 - [x] Dependency map
-- [x] Risk register (no aplica al fixture sin implementación)
+- [x] Risk register
 
 ## Handoff → Phase 1
+Mandatory reading for `01-sdd-spec-writer`:
 - `docs/context/00-overview.md`
 - `docs/context/01-dependency-map.md`
-- `docs/context/api.md`
+- `docs/context/<user-story-context>.md`

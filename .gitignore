@@ -5,7 +5,7 @@ __pycache__/
 .pytest_cache/
 .pytest-tmp/
 .tmp/
-/.poseidon/tmp/
+/.poseidon/
 /pytest-of-hp/
 .ruff_cache/
 .uv-cache/
@@ -22,6 +22,8 @@ dist/
 /.dsh-acl-recovery/
 /dummy-spec.md
 /dummy.spec.md
+/.audit-context-*.md
+/test_*.py
 
 # NOTE: /.meta-skills/ is intentionally tracked. The repository ships the six
 # Keel Nav phase templates so a fresh clone can run every phase without

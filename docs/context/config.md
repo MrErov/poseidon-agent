@@ -1,0 +1,46 @@
+# CONTEXT: config
+
+## Purpose
+ConfigManager loads, validates, and resolves role/executor/model configuration from optional `config.yaml` without imposing configuration on projects that don't use it.
+
+## Responsibilities
+- Load and validate `config.yaml` (version, default_role, roles, phase_roles, herdr, model_routing, **workspace**)
+- Resolve execution config with precedence: CLI args > role config > phase_roles > default_role > built-in defaults
+- Provide model routing (planner, coder, reviewer, default) with fallbacks
+- Validate Herdr settings (timeouts, modes, launch types, error markers)
+- Validate optional `workspace` config (`export: none|icm|obsidian`, `root`, `auto`) and normalize absent values: absent config file → `{}`; absent `workspace` key → `export: none`, `auto: false`, `root: null`; `workspace` without `export` → `none`; absent `auto` → `false`; unknown keys/type errors raise `ConfigValidationError`
+- Create default configuration via `create_default_config()`
+- Atomically save config via `save_config()`
+
+## Public interface
+- `ConfigManager(config_path)` — Constructor; defaults to `get_working_dir() / "config.yaml"`
+- `ConfigManager.load()` — Returns validated config dict or empty dict
+- `ConfigManager.resolve(phase, role, cli_executor, cli_model)` — Returns `ExecutionConfig` dataclass
+- `ConfigManager.get_model_routing()` — Returns `ModelRouting` dataclass
+- `ConfigManager.default_role` — Property returning configured default role
+- `create_default_config(existing)` — Builds complete valid config from partial input
+- `save_config(config, path)` — Atomic write with temp file + os.replace
+
+## Dependencies
+- Internal: shared_kernel (types, utils, exceptions, model_router, failures)
+- External: pyyaml, dataclasses, pathlib, tempfile, os
+
+## Persistence / State
+- Reads `config.yaml` from working directory (or explicit path)
+- No writes unless `save_config()` or `config init` command called
+
+## Commands
+- Build: N/A (library module)
+- Test: `.venv\Scripts\python.exe -m pytest tests/test_config_manager.py tests/test_config_init.py`
+- Run: Via `poseidon config init` CLI command
+
+## Gotchas / Observed tech debt
+- 508 lines; validation logic duplicated between `_load_and_validate` and `create_default_config`
+- Herdr settings validation (`_validate_herdr_settings`) is complex with type coercion and range checks
+- `phase_roles` keys normalized to lowercase; aliases resolved via shared `PHASE_ALIASES`
+- `runtime` field in role settings overrides `executor`; `herdr` subsection merged at three levels (global, role, CLI)
+- Config version defaults to 2; no migration logic for version changes
+- **Workspace root validation:** an absolute root is a path that `Path.is_absolute()` returns true for on the current platform (Windows: drive letter or UNC; POSIX: starts with `/`); a `~`-prefixed path is accepted and expanded with `expanduser()` before validation. Raw relative roots are rejected before expansion. After expansion, reject root when it overlaps `repo_root` in any of three cases: root == `repo_root`, root is an ancestor of `repo_root`, or root is a descendant of `repo_root`. Roots that do not overlap `repo_root` are allowed; no project-name subfolder is appended.
+
+## Last updated
+2026-12-04 (skill 0.1.0)

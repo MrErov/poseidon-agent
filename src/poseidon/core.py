@@ -13,6 +13,7 @@ from rich.console import Console
 from rich.markdown import Markdown
 
 from poseidon._litellm import litellm  # noqa: F401 - re-exported for tests
+from poseidon.config_manager import ConfigManager
 from poseidon.delegator import LocalCLIDelegator
 from poseidon.exceptions import (
     ArtifactSaveError,
@@ -24,6 +25,7 @@ from poseidon.exceptions import (
 )
 from poseidon.execution_engine import ExecutionEngine
 from poseidon.herdr_delegator import HerdrDelegator
+from poseidon.hygiene import apply_moves, plan_retention
 from poseidon.model_router import DEFAULT_MODEL_ROUTING, ModelRouter, ModelRouting
 from poseidon.prompt_builder import PromptBuilder
 from poseidon.spec_state_machine import SpecStateMachine
@@ -37,6 +39,8 @@ from poseidon.types import (
     _split_frontmatter,
 )
 from poseidon.utils import get_working_dir, log_event
+
+MAX_AUDIT_ROUNDS = 3
 
 
 class PhaseRunner:
@@ -127,12 +131,14 @@ class PhaseRunner:
         herdr_agent: str | None = None,
         cancel_event: threading.Event | None = None,
         resume_session: str | None = None,
+        force: bool = False,
     ) -> str:
         """Validate and run a phase, saving its artifact when applicable.
 
         Args:
             cancel_event: Optional threading.Event to signal cooperative cancellation.
             resume_session: Optional session file path to resume from.
+            force: Allow another Goldfish round after MAX_AUDIT_ROUNDS.
         """
         executor = executor.strip().lower()
         if executor != "api" and executor not in _LOCAL_EXECUTORS | {"herdr"}:
@@ -163,6 +169,9 @@ class PhaseRunner:
         spec_file = Path(spec_path) if spec_path else None
         context_file = Path(context_path) if context_path else None
 
+        if phase_kind == "goldfish":
+            self._check_audit_limit(spec_file, force)
+
         # Validate gates using the resolved phase_kind
         if phase_kind == "tdd":
             self.state_machine.validate_gate(spec_path, _ALLOWED_GATE_STATUSES)
@@ -174,7 +183,8 @@ class PhaseRunner:
         cold_memory = self._read_file(phase_file, "cold memory")
 
         specification: str | None = None
-        if spec_file is not None:
+        if spec_file is not None and phase_kind != "spec":
+            # For phase 1a (spec writer), the spec is the OUTPUT, not input.
             self._ensure_file(
                 spec_file, f"Specification file not found: {spec_file}"
             )
@@ -303,6 +313,24 @@ class PhaseRunner:
             artifact_path = self._save_artifact(phase_kind, content, spec_file, context_file)
         if phase_kind in {"goldfish", "odd", "drift", "tdd"}:
             self._update_spec_metadata(spec_file, content, artifact_path, phase_kind)
+        if phase_kind == "goldfish" and artifact_path is not None:
+            self._retain_audit_history(spec_file, artifact_path)
+
+        # US-004: Auto-export hook after metadata update for all six phase kinds
+        if phase_kind in {"context", "spec", "goldfish", "tdd", "odd", "drift"}:
+            from poseidon.workspace import auto_export_if_enabled
+
+            try:
+                config_manager = ConfigManager()
+                data = config_manager.load()
+                raw = data.get("workspace")
+                from poseidon.workspace import WorkspaceConfig
+
+                ws_config = WorkspaceConfig.normalize(raw)
+                auto_export_if_enabled(ws_config, phase)
+            except Exception:
+                # Failure is logged inside auto_export_if_enabled
+                pass
 
         log_event(
             "phase_end",
@@ -360,6 +388,13 @@ class PhaseRunner:
                     style="yellow",
                     markup=False,
                 )
+                if report_path is not None and self.state_machine.read_frontmatter_fields(
+                    spec_path
+                ):
+                    current = self.state_machine.read_status(spec_path)
+                    self.state_machine.transition(
+                        spec_path, current, report_path, "goldfish_audit"
+                    )
                 return
             target_status = SpecStatus.AUDITED
             report_field = "goldfish_audit"
@@ -505,6 +540,61 @@ class PhaseRunner:
             return specs_dir / f"{spec_name}.observation.md"
         drift_number = self._next_drift_number(specs_dir, spec_name)
         return specs_dir / f"{spec_name}.drift.{drift_number}.md"
+
+    def _check_audit_limit(self, spec_file: Path | None, force: bool) -> None:
+        if force or spec_file is None:
+            return
+        spec_name = self._spec_name(spec_file, None)
+        if spec_name is None:
+            return
+        if self._audit_round_count(spec_name) >= MAX_AUDIT_ROUNDS:
+            raise InputValidationError(
+                f"Goldfish audit limit reached ({MAX_AUDIT_ROUNDS} rounds for "
+                f"{spec_name}). Review the spec or rerun with --force after a "
+                "Navigator override."
+            )
+
+    @staticmethod
+    def _audit_round_count(spec_name: str) -> int:
+        working_dir = get_working_dir()
+        roots = [
+            working_dir / "specs",
+            working_dir / ".poseidon" / "archive" / "specs",
+        ]
+        return sum(
+            len(list(root.glob(f"{spec_name}.audit.*.md")))
+            for root in roots
+            if root.is_dir()
+        )
+
+    def _retain_audit_history(self, spec_file: Path | None, keep: Path) -> None:
+        if spec_file is None or not isinstance(keep, Path) or not keep.is_file():
+            return
+        spec_name = self._spec_name(spec_file, None)
+        if spec_name is None:
+            return
+        moves = plan_retention(keep.parent, spec_name, keep)
+        try:
+            applied = apply_moves(moves)
+        except OSError as exc:
+            log_event(
+                "error",
+                error="audit retention failed",
+                error_type="audit_retention",
+                phase="goldfish",
+            )
+            self.console.print(
+                f"⚠️ Could not archive old audits: {exc}",
+                style="yellow",
+                markup=False,
+            )
+            return
+        for move in applied:
+            self.console.print(
+                f"📦 Archived {move.source.name} → {move.destination}",
+                style="dim",
+                markup=False,
+            )
 
     @staticmethod
     def _spec_name(spec_path: Path | None, context_path: Path | None) -> str | None:
