@@ -31,6 +31,83 @@ def get_working_dir() -> Path:
 
 _LOG_LOCK = threading.Lock()
 _LOG_FILE: Path | None = None
+_CORRELATION_FIELDS = (
+    "run_id",
+    "phase_id",
+    "attempt",
+    "spec_hash",
+    "executor",
+    "model",
+    "policy_version",
+    "parent_span_id",
+)
+
+
+class _ObservabilityState(threading.local):
+    """Thread-local correlation context and OTLP buffer for one phase run."""
+
+    def __init__(self) -> None:
+        self.context: dict[str, Any] | None = None
+        self.buffer: list[dict[str, Any]] = []
+        self.flushing = False
+
+
+_STATE = _ObservabilityState()
+
+
+def set_run_context(
+    *,
+    run_id: str,
+    phase_id: str,
+    attempt: int,
+    spec_hash: str,
+    executor: str,
+    model: str,
+    policy_version: str,
+    parent_span_id: str,
+) -> None:
+    """Start a run-scoped correlation context and an empty OTLP buffer."""
+    _STATE.context = {
+        "run_id": run_id,
+        "phase_id": phase_id,
+        "attempt": attempt,
+        "spec_hash": spec_hash,
+        "executor": executor,
+        "model": model,
+        "policy_version": policy_version,
+        "parent_span_id": parent_span_id,
+    }
+    _STATE.buffer = []
+    _STATE.flushing = False
+
+
+def clear_run_context() -> None:
+    """Clear the active run context and discard any unflushed events."""
+    _STATE.context = None
+    _STATE.buffer = []
+    _STATE.flushing = False
+
+
+def flush_otlp_events() -> bool:
+    """Export and clear the active run's buffered events, never raising."""
+    if not _STATE.buffer:
+        return False
+    events = _STATE.buffer
+    _STATE.buffer = []
+    _STATE.flushing = True
+    try:
+        return export_otlp_spans(
+            events,
+            timeout=float(_OTLP_EXPORT_TIMEOUT_SECONDS),
+            attempts=2,
+            backoff_seconds=1.0,
+            budget_seconds=5.0,
+        )
+    except Exception:
+        log_event("fatal_error", error="OTLP export failed", phase="unknown")
+        return False
+    finally:
+        _STATE.flushing = False
 
 
 def _is_log_enabled() -> bool:
@@ -55,23 +132,25 @@ def _get_log_file() -> Path | None:
 
 
 def log_event(event_type: str, **data: Any) -> None:
-    """Log a structured event as JSONL if POSEIDON_LOG_JSON=1.
+    """Write a structured event to JSONL and/or the active OTLP buffer.
 
-    Sensitive values are redacted before the event is exported (AC-4).
-    Correlation fields (run_id, phase_id, attempt, spec_hash, executor, model,
-    policy_version, parent_span_id) are populated by the orchestrator via
-    ``data`` (15-field schema).
-
-    Args:
-        event_type: Type of event (e.g., "phase_start", "llm_call", "phase_end", "error").
-        **data: Additional event data to log.
+    The six correlation fields plus executor/model come from the active run
+    context and win over per-call values. JSONL and OTLP are independent
+    sinks: a failure in one never prevents the other.
     """
-    if not _is_log_enabled():
+    context = _STATE.context
+    if context is not None:
+        data.update(context)
+
+    log_enabled = _is_log_enabled()
+    should_buffer = (
+        bool(os.environ.get("POSEIDON_OTLP_ENDPOINT"))
+        and context is not None
+        and not _STATE.flushing
+    )
+    if not log_enabled and not should_buffer:
         return
-    log_file = _get_log_file()
-    if log_file is None:
-        return
-    # Redact the 7 sensitive string keys before any export (AC-4)
+
     try:
         safe_data = redact_sensitive(dict(data))
     except Exception:
@@ -81,9 +160,24 @@ def log_event(event_type: str, **data: Any) -> None:
         "event": event_type,
         **safe_data,
     }
-    line = json.dumps(entry, ensure_ascii=False)
+
+    if should_buffer:
+        try:
+            _STATE.buffer.append(entry)
+        except Exception:
+            pass  # OTLP buffering must never break JSONL logging
+
+    if not log_enabled:
+        return
+    try:
+        log_file = _get_log_file()
+    except Exception:
+        log_file = None
+    if log_file is None:
+        return
     with _LOG_LOCK:
         try:
+            line = json.dumps(entry, ensure_ascii=False)
             with log_file.open("a", encoding="utf-8") as f:
                 f.write(line + "\n")
         except (OSError, TypeError, ValueError):
@@ -650,68 +744,77 @@ def _try_import_opentelemetry():
 _OTLP_EXPORT_TIMEOUT_SECONDS = 5  # Spec mitigation: 5s total (2s conn + 3s read)
 
 
-def export_otlp_spans(events: list[dict]) -> bool:
+def _export_otlp_once(events: list[dict], modules: dict, endpoint: str, timeout: float) -> None:
+    """Build and export one batch, raising on any exporter failure."""
+    resource = modules["Resource"].create({modules["SERVICE_NAME"]: "poseidon"})
+    provider = modules["TracerProvider"](resource=resource)
+    tracer = provider.get_tracer("poseidon")
+    exporter = modules["OTLPSpanExporter"](endpoint=endpoint, timeout=timeout)
+
+    spans = []
+    for event in events:
+        safe_event = redact_sensitive(event)
+        span = tracer.start_span(safe_event.get("event", "unknown"))
+        span.set_attribute("poseidon.run_id", safe_event.get("run_id", ""))
+        span.set_attribute("poseidon.phase_id", safe_event.get("phase_id", ""))
+        span.set_attribute("poseidon.attempt", safe_event.get("attempt", 0))
+        span.set_attribute("poseidon.spec_hash", safe_event.get("spec_hash", ""))
+        span.set_attribute("poseidon.executor", safe_event.get("executor", ""))
+        span.set_attribute("poseidon.model", safe_event.get("model", ""))
+        span.set_attribute("poseidon.policy_version", safe_event.get("policy_version", ""))
+        span.set_attribute("poseidon.parent_span_id", safe_event.get("parent_span_id", ""))
+        span.end()
+        spans.append(span)
+
+    result = exporter.export(spans)
+    if result != modules["SpanExportResult"].SUCCESS:
+        raise RuntimeError("OTLP export failed")
+
+
+def export_otlp_spans(
+    events: list[dict],
+    *,
+    timeout: float = _OTLP_EXPORT_TIMEOUT_SECONDS,
+    attempts: int = 1,
+    backoff_seconds: float = 0.0,
+    budget_seconds: float | None = None,
+) -> bool:
     """Export events as OTLP/HTTP protobuf spans (OTLP 1.0, 1 span/event).
 
-    Every span carries the 8 poseidon.* correlation attributes (run_id,
-    phase_id, attempt, spec_hash, executor, model, policy_version,
-    parent_span_id). Sensitive values are redacted before export (AC-4).
-    On any failure a fatal_error event is emitted and JSONL-only logging
-    continues (spec §5 mitigation).
-
-    Args:
-        events: List of 15-field event dicts.
-
-    Returns:
-        True if export succeeded, False otherwise.
+    US-001's single-attempt behavior is the default. US-002's flush passes a
+    total budget, two attempts and a 1 s backoff; each attempt is bounded by
+    the remaining budget. One ``fatal_error`` is logged after the last failed
+    attempt, and export never raises.
     """
     endpoint = os.environ.get("POSEIDON_OTLP_ENDPOINT")
     if not endpoint:
-        # AC-3: zero-cost when disabled -- opentelemetry is never imported.
         return False
 
     has_otel, modules = _try_import_opentelemetry()
     if not has_otel:
-        log_event(
-            "fatal_error",
-            error="OTLP export failed: opentelemetry not available",
-            phase="unknown",
-        )
-        return False
-
-    try:
-        resource = modules["Resource"].create({modules["SERVICE_NAME"]: "poseidon"})
-        provider = modules["TracerProvider"](resource=resource)
-        tracer = provider.get_tracer("poseidon")
-        exporter = modules["OTLPSpanExporter"](
-            endpoint=endpoint, timeout=_OTLP_EXPORT_TIMEOUT_SECONDS
-        )
-
-        # One span per event, with the 8 poseidon.* attributes (AC-2)
-        spans = []
-        for event in events:
-            safe_event = redact_sensitive(event)
-            span = tracer.start_span(safe_event.get("event", "unknown"))
-            span.set_attribute("poseidon.run_id", safe_event.get("run_id", ""))
-            span.set_attribute("poseidon.phase_id", safe_event.get("phase_id", ""))
-            span.set_attribute("poseidon.attempt", safe_event.get("attempt", 0))
-            span.set_attribute("poseidon.spec_hash", safe_event.get("spec_hash", ""))
-            span.set_attribute("poseidon.executor", safe_event.get("executor", ""))
-            span.set_attribute("poseidon.model", safe_event.get("model", ""))
-            span.set_attribute("poseidon.policy_version", safe_event.get("policy_version", ""))
-            span.set_attribute("poseidon.parent_span_id", safe_event.get("parent_span_id", ""))
-            span.end()
-            spans.append(span)
-
-        result = exporter.export(spans)
-        if result != modules["SpanExportResult"].SUCCESS:
-            raise RuntimeError("OTLP export failed")
-        return True
-
-    except Exception:
-        # JSONL-only fallback (spec §5): never block or crash the phase.
         log_event("fatal_error", error="OTLP export failed", phase="unknown")
         return False
+
+    budget = timeout if budget_seconds is None else budget_seconds
+    deadline = time.monotonic() + budget
+    for attempt in range(max(1, int(attempts))):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        attempt_timeout = timeout if budget_seconds is None else min(timeout, remaining)
+        try:
+            _export_otlp_once(events, modules, endpoint, attempt_timeout)
+            return True
+        except Exception:
+            if attempt + 1 >= attempts:
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= backoff_seconds:
+                break
+            time.sleep(backoff_seconds)
+
+    log_event("fatal_error", error="OTLP export failed", phase="unknown")
+    return False
 
 
 __all__ = [
@@ -721,4 +824,7 @@ __all__ = [
     "evaluate_policy",
     "create_dashboard",
     "export_otlp_spans",
+    "set_run_context",
+    "clear_run_context",
+    "flush_otlp_events",
 ]

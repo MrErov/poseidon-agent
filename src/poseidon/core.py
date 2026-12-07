@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +41,13 @@ from poseidon.types import (
     SpecStatus,
     _split_frontmatter,
 )
-from poseidon.utils import get_working_dir, log_event
+from poseidon.utils import (
+    clear_run_context,
+    flush_otlp_events,
+    get_working_dir,
+    log_event,
+    set_run_context,
+)
 
 MAX_AUDIT_ROUNDS = 3
 
@@ -133,18 +142,11 @@ class PhaseRunner:
         resume_session: str | None = None,
         force: bool = False,
     ) -> str:
-        """Validate and run a phase, saving its artifact when applicable.
-
-        Args:
-            cancel_event: Optional threading.Event to signal cooperative cancellation.
-            resume_session: Optional session file path to resume from.
-            force: Allow another Goldfish round after MAX_AUDIT_ROUNDS.
-        """
+        """Validate and run a phase with run correlation and an OTLP flush."""
         executor = executor.strip().lower()
         if executor != "api" and executor not in _LOCAL_EXECUTORS | {"herdr"}:
             raise InputValidationError(f"Unsupported executor: '{executor}'.")
 
-        # Resolve model from routing only for API executor; local executors use role config
         if model_name is None and executor == "api":
             model_name = self.model_router.resolve(phase)
 
@@ -155,6 +157,103 @@ class PhaseRunner:
         if cancel_event is not None and cancel_event.is_set():
             raise InputValidationError("Execution cancelled before start.")
 
+        set_run_context(
+            **self._build_run_context(phase, spec_path, model_name, executor, resume_session)
+        )
+        try:
+            return self._run_phase(
+                phase,
+                spec_path,
+                model_name,
+                context_path,
+                executor,
+                herdr_agent,
+                cancel_event,
+                resume_session,
+                force,
+            )
+        finally:
+            try:
+                flush_otlp_events()
+            finally:
+                clear_run_context()
+
+    def _build_run_context(
+        self,
+        phase: str,
+        spec_path: str | None,
+        model_name: str | None,
+        executor: str,
+        resume_session: str | None,
+    ) -> dict[str, Any]:
+        """Compute the eight correlation values once for one phase run."""
+        return {
+            "run_id": str(uuid.uuid4()),
+            "phase_id": self._canonical_phase_id(phase),
+            "attempt": 2 if resume_session else 1,
+            "spec_hash": self._spec_hash(phase, spec_path),
+            "executor": executor,
+            "model": model_name or "",
+            "policy_version": self._policy_version(),
+            "parent_span_id": self._traceparent_parent_id(os.environ.get("TRACEPARENT", "")),
+        }
+
+    @staticmethod
+    def _canonical_phase_id(phase: str) -> str:
+        normalized = phase.strip().lower()
+        if normalized in {"0", "00", "context"} or normalized.startswith("00-"):
+            return "0"
+        if normalized in {"1a", "spec"} or normalized.startswith("01-"):
+            return "1a"
+        if "1b" in normalized or "goldfish" in normalized or normalized.startswith("02-"):
+            return "1b"
+        if normalized == "2" or "tdd" in normalized or normalized.startswith("03-"):
+            return "2"
+        if normalized in {"3", "odd"} or normalized.startswith("04-"):
+            return "3"
+        if normalized in {"4", "drift"} or normalized.startswith("05-"):
+            return "4"
+        return normalized
+
+    def _spec_hash(self, phase: str, spec_path: str | None) -> str:
+        if self._canonical_phase_id(phase) == "0" or not spec_path:
+            return ""
+        try:
+            return hashlib.sha256(Path(spec_path).read_bytes()).hexdigest()[:12]
+        except OSError:
+            return ""
+
+    @staticmethod
+    def _policy_version() -> str:
+        try:
+            value = ConfigManager().load().get("version")
+        except Exception:
+            return "0.0.0"
+        if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+            return "0.0.0"
+        return str(value).strip() or "0.0.0"
+
+    @staticmethod
+    def _traceparent_parent_id(traceparent: str) -> str:
+        match = re.fullmatch(
+            r"00-[0-9a-fA-F]{32}-([0-9a-fA-F]{16})-[0-9a-fA-F]{2}",
+            traceparent.strip(),
+        )
+        return match.group(1) if match else ""
+
+    def _run_phase(
+        self,
+        phase: str,
+        spec_path: str | None,
+        model_name: str | None = None,
+        context_path: str | None = None,
+        executor: str = "api",
+        herdr_agent: str | None = None,
+        cancel_event: threading.Event | None = None,
+        resume_session: str | None = None,
+        force: bool = False,
+    ) -> str:
+        """Execute a phase after validation and run-context setup."""
         log_event(
             "phase_start",
             phase=phase,
