@@ -5,7 +5,7 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 
 ## Responsibilities
 - **types.py**: SpecStatus enum, VALID_TRANSITIONS, phase patterns, aliases, kind mappings, frontmatter splitting
-- **utils.py**: `get_working_dir()` (handles PyInstaller frozen mode), structured JSONL logging (`log_event` with `POSEIDON_LOG_JSON=1`); error events use `log_event("error", error=<message>, error_type=<type>, phase=<phase>)`, where the event type is positional and `error`/`error_type`/`phase` are keyword-only data fields
+- **utils.py**: `get_working_dir()` (handles PyInstaller frozen mode), structured JSONL logging (`log_event` with `POSEIDON_LOG_JSON=1`), and the US-001 observability helpers (`redact_sensitive`, `export_otlp_spans`, `create_dashboard`, `evaluate_policy`); error events use `log_event("error", error=<message>, error_type=<type>, phase=<phase>)`, where the event type is positional and `error`/`error_type`/`phase` are keyword-only data fields
 - **exceptions.py**: Exception hierarchy (PoseidonError, InputValidationError, GateError, CompletionError, ArtifactSaveError, IllegalTransitionError, ConfigError, ConfigValidationError, DelegationError)
 - **console.py**: `configure_utf8_output()` for Windows legacy console UTF-8 reconfiguration
 - **failures.py**: `DEFAULT_FATAL_MARKERS` tuple, `strip_ansi()`, `find_fatal_error()` for detecting unrecoverable provider failures
@@ -19,6 +19,10 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 - `_split_frontmatter(content)` — Returns (opening, body, closing) or None
 - `get_working_dir()` — Returns workspace Path (handles frozen binary)
 - `log_event(event_type, **data)` — JSONL logging to `.poseidon/logs/poseidon.log.jsonl` when `POSEIDON_LOG_JSON=1`
+- `redact_sensitive(payload)`, `export_otlp_spans(events)`, `create_dashboard(output_path=None)`, `evaluate_policy(event, config)` — US-001 observability helpers (redaction, OTLP, dashboard, policies)
+- 12 event types: `llm_call`, `llm_response`, `phase_end`, `error`, `phase_start`, `phase_retry`, `phase_resume`, `state_transition`, `artifact_written`, `policy_decision`, `fatal_error`, `human_override`
+- 15-field event schema: 9 base fields (`phase`, `executor`, `model`, `message_count`, `response_length`, `error`, `error_type`, `status`, `event`) plus 6 correlation fields (`run_id`, `phase_id`, `attempt`, `spec_hash`, `policy_version`, `parent_span_id`)
+- Canonical phase ids: `0`, `1a`, `1b`, `2`, `3`, `4` (aliases: `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`)
 - Exception classes for typed error handling
 - `configure_utf8_output()` — Call early on Windows
 - `DEFAULT_FATAL_MARKERS`, `find_fatal_error(text, markers)` — Provider failure detection
@@ -39,12 +43,12 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 
 ## Gotchas / Observed tech debt
 - `log_event` uses global mutable state with `threading.Lock`; not process-safe
-- `POSEIDON_LOG_JSON=1` enables JSONL but no structured fields standard (timestamp, event, arbitrary data)
-- No OTLP/OpenTelemetry integration in the core logging path; `POSEIDON_OTLP_ENDPOINT` and `export_otlp_spans` are opt-in helpers and OpenTelemetry is imported lazily only when that path is used
+- `POSEIDON_LOG_JSON=1` enables JSONL using the US-001 15-field schema; correlation fields are populated by the orchestrator (US-002)
+- US-001 certifies the opt-in observability helpers; OpenTelemetry is imported lazily only when `POSEIDON_OTLP_ENDPOINT` is set. US-002 (OTLP/run correlation) and US-003 (dashboard hook/policy evaluation) are the integration stories; until they land, the helpers are not called by the core run path
 - `find_fatal_error` markers are hardcoded English strings; provider-specific
 - `_litellm.py` is a proxy module for test patching (`poseidon.core.litellm.completion`)
 - `get_working_dir()` behaves differently in PyInstaller (`sys.executable.parent`) vs script (`Path.cwd()`)
 - **US-004 (certified):** the six phase kinds for auto-export are the exact keys of `PHASE_ALIASES` / `PHASE_KINDS_BY_PREFIX`: `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`; this context is the single source of truth — no new phase kind is added by the workspace story
 
 ## Last updated
-2026-12-06 (skill 0.1.0)
+2026-12-07 (skill 0.1.0)
