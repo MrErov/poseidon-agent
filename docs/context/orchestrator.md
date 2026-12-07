@@ -12,6 +12,7 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - Save artifacts atomically (spec, audit, drift, observation)
 - Update spec frontmatter status and report fields on phase completion
 - Emit structured JSONL events via `utils.log_event`
+- **US-002 (implemented): run correlation and OTLP flush** — `run()` computes the six correlation fields plus resolved executor/model, sets a thread-local context before `phase_start`, and flushes the run's buffered events in `finally`; `log_event` merges that context into every event, and export failures never change the phase result
 - **US-004 (certified): auto-export hook** — after `_update_spec_metadata` completes for phase kinds `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`, if `workspace.auto: true` and `workspace.export != none`, run `workspace export` (not `check`); reads final frontmatter values after `_update_spec_metadata` so manifest `goldfish_audit`/`drift_report` reflect post-transition state; failure emits `log_event("error", error="workspace export failed", error_type="workspace_export", phase=<phase>)` and does not affect phase result or artifact
 
 ## Public interface
@@ -29,7 +30,8 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - Reads `.meta-skills/<phase>.md` cold memory
 - Reads/writes `specs/<spec>.spec.md` and artifacts
 - Reads/writes `.poseidon/sessions/session_<phase>_*.json` for API resume
-- Writes `.poseidon/logs/events.jsonl` via `log_event` (phase_start, llm_call, llm_response, phase_end, error)
+- Writes `.poseidon/logs/poseidon.log.jsonl` via `log_event` (phase_start, llm_call, llm_response, phase_end, error)
+- Thread-local run context and OTLP buffer live in `utils.py`; `run()` clears both after the flush
 
 ## Commands
 - Build: N/A (library module)
@@ -41,8 +43,8 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - Phase kind resolution via `_phase_kind()` uses filename prefix mapping and string matching
 - Artifact path determination (`_artifact_path`) couples to spec naming convention
 - Session resume for API executor saves full message history; no size limit
-- `log_event` calls scattered; no centralized observability abstraction
+- `log_event` is called from several phase steps, but US-002 centralizes correlation and export through the run context and a single `finally` flush
 - **US-004 auto-export hook (certified):** adds a new integration point after `_update_spec_metadata`; requires `workspace` config from `ConfigManager`; auto-export runs `export` only (not `check`) and reads spec frontmatter after metadata transition so manifest reflects final `goldfish_audit`/`drift_report`; failure is logged via `log_event` but does not change phase outcome
 
 ## Last updated
-2026-12-06 (skill 0.1.0)
+2026-12-07 (skill 0.1.0)

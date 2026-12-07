@@ -10,7 +10,9 @@
 | prompt | shared_kernel | orchestrator | low |
 | artifacts | shared_kernel | orchestrator, execution | low |
 | model_router | shared_kernel | orchestrator, config | low |
-| shared_kernel | — | cli, orchestrator, config, execution, state_machine, prompt, artifacts, model_router | low |
+| shared_kernel | — | cli, orchestrator, config, execution, state_machine, prompt, artifacts, model_router, workspace | low |
+| workspace | shared_kernel | cli, orchestrator | low |
+| hygiene | — | cli, orchestrator | low |
 
 ## External services
 - LiteLLM — LLM API abstraction for `api` executor — configured via `model` CLI arg or `config.yaml` model_routing
@@ -21,6 +23,8 @@
 
 ## Data stores
 - File system (specs/, .poseidon/, config.yaml) — All contexts
-- `.poseidon/logs/events.jsonl` — Structured JSONL logging (utils.py) — POSEIDON_LOG_JSON=1
+- `.poseidon/logs/poseidon.log.jsonl` — Structured JSONL logging (utils.py) — POSEIDON_LOG_JSON=1
+- `docs/observability/grafana-dashboard.json` — Static dashboard artifact (US-003)
+- ICM/Obsidian workspace root from `config.yaml workspace.root` — Exported mirror and manifest (US-004)
 - `.poseidon/sessions/` — API session resume files (core.py)
 - `.poseidon/tmp/` — Herdr prompt files (herdr_delegator.py)

@@ -14,7 +14,9 @@
 6. `prompt` — `src/poseidon/prompt_builder.py` — Builds message lists (hot memory) from cold memory, spec, context, graph context, and artifact ownership instructions
 7. `artifacts` — `src/poseidon/artifacts.py` — Validates and reads executor-owned artifacts (audit, drift, observation, spec) with frontmatter verification
 8. `model_router` — `src/poseidon/model_router.py` — Maps phases to orchestration roles (planner, coder, reviewer) and resolves model identifiers
-9. `shared_kernel` — `src/poseidon/types.py`, `utils.py`, `exceptions.py`, `console.py`, `failures.py`, `_litellm.py` — Shared types, utilities, exceptions, logging, and constants used by ≥2 contexts
+9. `shared_kernel` — `src/poseidon/types.py`, `utils.py`, `exceptions.py`, `console.py`, `failures.py`, `_litellm.py` — Shared types, utilities, exceptions, logging, observability helpers, and constants used by ≥2 contexts
+10. `workspace` — `src/poseidon/workspace.py` — Opt-in ICM/Obsidian workspace export, Obsidian mirroring, manifest, and deterministic link/walk checks (US-004)
+11. `hygiene` — `src/poseidon/hygiene.py` — Retention planning and safe moves for generated audit/scratch artifacts (US-004)
 
 ## Global commands
 - Install: `uv sync --extra dev`
@@ -24,7 +26,7 @@
 
 ## Phase 0 status
 - [x] Reconnaissance
-- [x] Contexts detected (9)
+- [x] Contexts detected (11)
 - [x] Per-context documentation
 - [x] Dependency map
 - [x] Risk register
