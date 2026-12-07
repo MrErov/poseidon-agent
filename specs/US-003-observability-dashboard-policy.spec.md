@@ -11,7 +11,7 @@ created_by: 01-sdd-spec-writer
 created_at: 2025-12-04
 status: implemented
 goldfish_audit: specs/US-003-observability-dashboard-policy.audit.3.md
-drift_report: specs/US-003-observability-dashboard-policy.drift.1.md
+drift_report: specs/US-003-observability-dashboard-policy.drift.2.md
 ---
 
 # SPEC: US-003 — Dashboard Hook and Policy Evaluation
@@ -107,4 +107,4 @@ Return to the Navigator with the failing gate and the reason.
 
 ## 8. [M] Traceability Metadata
 
-- us_id: US-003 · spec_version: 0.1.0 · created_by: 01-sdd-spec-writer · created_at: 2025-12-04 · status: implemented · goldfish_audit: specs/US-003-observability-dashboard-policy.audit.3.md · drift_report: pending
+- us_id: US-003 · spec_version: 0.1.0 · created_by: 01-sdd-spec-writer · created_at: 2025-12-04 · status: implemented · goldfish_audit: specs/US-003-observability-dashboard-policy.audit.3.md · drift_report: specs/US-003-observability-dashboard-policy.drift.2.md

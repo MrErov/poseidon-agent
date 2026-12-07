@@ -164,10 +164,13 @@ class TestDashboardHook:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         spec = _phase_inputs(tmp_path, phase="1b")
+        dashboard = Mock()
+        monkeypatch.setattr("poseidon.core.create_dashboard", dashboard)
         runner = _runner(tmp_path, monkeypatch, StringIO())
         with patch("poseidon.core.litellm.completion", return_value=_response()):
             runner.run("1b", str(spec), "modelo")
 
+        dashboard.assert_not_called()
         dashboard_path = tmp_path / "docs" / "observability" / "grafana-dashboard.json"
         assert not dashboard_path.exists()
 
@@ -175,11 +178,14 @@ class TestDashboardHook:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         spec = _phase_inputs(tmp_path)
+        dashboard = Mock()
+        monkeypatch.setattr("poseidon.core.create_dashboard", dashboard)
         runner = _runner(tmp_path, monkeypatch, StringIO())
         with patch("poseidon.core.litellm.completion", side_effect=RuntimeError("boom")):
             with pytest.raises(CompletionError):
                 runner.run("1a", str(spec), "modelo")
 
+        dashboard.assert_not_called()
         dashboard_path = tmp_path / "docs" / "observability" / "grafana-dashboard.json"
         assert not dashboard_path.exists()
 
@@ -187,10 +193,13 @@ class TestDashboardHook:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         spec = _phase_inputs(tmp_path, spec_name="specs/.spec.md")
+        dashboard = Mock()
+        monkeypatch.setattr("poseidon.core.create_dashboard", dashboard)
         runner = _runner(tmp_path, monkeypatch, StringIO())
         with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
             runner.run("1a", str(spec), "modelo")
 
+        dashboard.assert_not_called()
         dashboard_path = tmp_path / "docs" / "observability" / "grafana-dashboard.json"
         assert not dashboard_path.exists()
 
@@ -225,18 +234,44 @@ class TestDashboardHook:
         assert not dashboard_path.exists()
         assert not dashboard_path.with_suffix(".json.tmp").exists()
 
-    def test_dashboard_failure_does_not_prevent_policy_evaluation(
+    def test_dashboard_generation_survives_policy_evaluation_failure(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """AC-1: dashboard output is independent of terminal policy errors."""
         spec = _phase_inputs(tmp_path)
         _write_config(tmp_path, {"version": "1.0.0", "policies": _matching_policy()})
-        monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
+        dashboard = Mock(wraps=utils.create_dashboard)
+        monkeypatch.setattr("poseidon.core.create_dashboard", dashboard)
+        monkeypatch.setattr(
+            "poseidon.core.evaluate_policy", Mock(side_effect=RuntimeError("eval boom"))
+        )
         runner = _runner(tmp_path, monkeypatch, StringIO())
-        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
-            with patch("poseidon.core.create_dashboard", side_effect=OSError("disk full")):
-                runner.run("1a", str(spec), "modelo")
 
-        assert len(_policy_events(tmp_path)) == 1
+        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
+            result = runner.run("1a", str(spec), "modelo")
+
+        assert result == "# New spec"
+        dashboard.assert_called_once_with()
+        dashboard_path = tmp_path / "docs" / "observability" / "grafana-dashboard.json"
+        assert len(json.loads(dashboard_path.read_text(encoding="utf-8"))["panels"]) == 8
+
+    def test_dashboard_generation_survives_policy_config_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """AC-1: dashboard output is independent of terminal config errors."""
+        spec = _phase_inputs(tmp_path)
+        _write_config(tmp_path, raw="invalid: [yaml\n")
+        dashboard = Mock(wraps=utils.create_dashboard)
+        monkeypatch.setattr("poseidon.core.create_dashboard", dashboard)
+        runner = _runner(tmp_path, monkeypatch, StringIO())
+
+        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
+            result = runner.run("1a", str(spec), "modelo")
+
+        assert result == "# New spec"
+        dashboard.assert_called_once_with()
+        dashboard_path = tmp_path / "docs" / "observability" / "grafana-dashboard.json"
+        assert dashboard_path.is_file()
 
 
 class TestPolicyConfigValidation:
@@ -555,50 +590,19 @@ class TestPolicyEvaluation:
         ]
         assert len(errors) == 1
 
-    def test_policy_failure_does_not_prevent_dashboard(
+    def test_policy_evaluation_survives_dashboard_failure(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """AC-3: terminal policy evaluation is independent of dashboard errors."""
         spec = _phase_inputs(tmp_path)
         _write_config(tmp_path, {"version": "1.0.0", "policies": _matching_policy()})
         monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
-        dashboard = Mock(wraps=utils.create_dashboard)
-        monkeypatch.setattr("poseidon.core.create_dashboard", dashboard)
-        monkeypatch.setattr(
-            "poseidon.core.evaluate_policy", Mock(side_effect=RuntimeError("eval boom"))
-        )
         runner = _runner(tmp_path, monkeypatch, StringIO())
-
         with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
-            result = runner.run("1a", str(spec), "modelo")
+            with patch("poseidon.core.create_dashboard", side_effect=OSError("disk full")):
+                runner.run("1a", str(spec), "modelo")
 
-        assert result == "# New spec"
-        dashboard.assert_called_once_with()
-        dashboard_path = tmp_path / "docs" / "observability" / "grafana-dashboard.json"
-        assert len(json.loads(dashboard_path.read_text(encoding="utf-8"))["panels"]) == 8
-
-    def test_config_failure_does_not_prevent_dashboard(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        spec = _phase_inputs(tmp_path)
-        _write_config(tmp_path, raw="invalid: [yaml\n")
-        monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
-        dashboard = Mock(wraps=utils.create_dashboard)
-        monkeypatch.setattr("poseidon.core.create_dashboard", dashboard)
-        runner = _runner(tmp_path, monkeypatch, StringIO())
-
-        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
-            result = runner.run("1a", str(spec), "modelo")
-
-        assert result == "# New spec"
-        dashboard.assert_called_once_with()
-        dashboard_path = tmp_path / "docs" / "observability" / "grafana-dashboard.json"
-        assert dashboard_path.is_file()
-        errors = [
-            e
-            for e in _events(tmp_path)
-            if e["event"] == "error" and "policy config load failed" in e.get("error", "")
-        ]
-        assert len(errors) == 1
+        assert len(_policy_events(tmp_path)) == 1
 
     def test_config_load_error_does_not_change_result(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
