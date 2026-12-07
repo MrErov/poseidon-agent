@@ -12,6 +12,7 @@ Artifact helpers validate, locate, and read executor-owned artifacts (audit, dri
 - `read_owned_artifact(expected, phase_kind, modified_since)` — Reads trusted artifact written by current run; falls back to candidates
 - Artifact naming: `<stem>.spec.md`, `<stem>.audit.<round>.md`, `<stem>.drift.<round>.md`; specs have no round suffix
 - Templates live in `templates/*.md` (`spec.template.md`, `test-plan.template.md`, `drift-report.template.md`)
+- Workspace mirror (`WorkspaceManager`): exports specs, retained audits, drifts, `docs/context/*.md` and `templates/*.md` into an opt-in ICM or Obsidian vault at `workspace.root` outside the repository; writes a deterministic manifest, adds `## Relations`, rewrites links and validates reachability without modifying canonical artifacts
 
 ## Public interface
 - `artifact_prefix(name: str) -> str`
@@ -20,6 +21,9 @@ Artifact helpers validate, locate, and read executor-owned artifacts (audit, dri
 - `validate_artifact_content(path: Path, content: str, phase_kind: str | None) -> dict[str, Any]`
 - `was_written_since(path: Path, since: float) -> bool`
 - `read_owned_artifact(expected: Path, phase_kind: str | None, modified_since: float | None) -> tuple[Path, str, dict] | None`
+- `WorkspaceConfig.normalize(raw, repo_root)` — Validate and normalize `workspace` config
+- `WorkspaceManager(config, repo_root)` — `init()`, `export(force=False)`, `check()`
+- `auto_export_if_enabled(config, phase)` — Best-effort export after a phase
 
 ## Dependencies
 - Internal: shared_kernel (types._split_frontmatter), exceptions (DelegationError)
@@ -30,6 +34,7 @@ Artifact helpers validate, locate, and read executor-owned artifacts (audit, dri
 - No writes; validation only
 - Retention: only the latest audit round per spec stays in `specs/`; older
   rounds move to `.poseidon/archive/specs/` (gitignored, local history)
+- Workspace mirror writes only under `workspace.root` (outside the repo) and records exported files in a manifest; it never edits canonical specs, audits or drifts
 
 ## Commands
 - Build: N/A (library module)
@@ -43,6 +48,8 @@ Artifact helpers validate, locate, and read executor-owned artifacts (audit, dri
 - `find_artifact_candidates` sorts by round number then mtime; assumes naming convention `<prefix><round>.md` for audits/drifts, not specs
 - Drift frontmatter includes `audit_path` (repo-relative path to the audit it reviews, e.g., `specs/US-001-observability.audit.38.md`)
 - Only validates frontmatter structure; no semantic validation of findings content
+- Workspace diagnostics use POSIX paths, 1-based line numbers, and stderr; `check` is read-only and never traverses `## Relations` links
+- Workspace export covers exactly five source globs; files outside them stay in the repository and are never mirrored
 
 ## Last updated
-2026-12-04 (skill 0.1.0)
+2026-12-06 (skill 0.1.0)

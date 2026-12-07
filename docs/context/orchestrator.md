@@ -12,7 +12,7 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - Save artifacts atomically (spec, audit, drift, observation)
 - Update spec frontmatter status and report fields on phase completion
 - Emit structured JSONL events via `utils.log_event`
-- **US-004 (planned): auto-export hook** — after `_update_spec_metadata` completes for phase kinds `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`, if `workspace.auto: true` and `workspace.export != none`, run `workspace export` (not `check`); reads final frontmatter values after `_update_spec_metadata` so manifest `goldfish_audit`/`drift_report` reflect post-transition state; failure emits `log_event("error", error="workspace export failed", error_type="workspace_export", phase=<phase>)` and does not affect phase result or artifact
+- **US-004 (certified): auto-export hook** — after `_update_spec_metadata` completes for phase kinds `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`, if `workspace.auto: true` and `workspace.export != none`, run `workspace export` (not `check`); reads final frontmatter values after `_update_spec_metadata` so manifest `goldfish_audit`/`drift_report` reflect post-transition state; failure emits `log_event("error", error="workspace export failed", error_type="workspace_export", phase=<phase>)` and does not affect phase result or artifact
 
 ## Public interface
 - `PhaseRunner.__init__` — Accepts optional console, delegator, herdr_delegator, model_router, model_routing
@@ -42,7 +42,7 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - Artifact path determination (`_artifact_path`) couples to spec naming convention
 - Session resume for API executor saves full message history; no size limit
 - `log_event` calls scattered; no centralized observability abstraction
-- **US-004 auto-export hook:** adds a new integration point after `_update_spec_metadata`; requires `workspace` config from `ConfigManager`; auto-export runs `export` only (not `check`) and reads spec frontmatter after metadata transition so manifest reflects final `goldfish_audit`/`drift_report`; failure is logged via `log_event` but does not change phase outcome
+- **US-004 auto-export hook (certified):** adds a new integration point after `_update_spec_metadata`; requires `workspace` config from `ConfigManager`; auto-export runs `export` only (not `check`) and reads spec frontmatter after metadata transition so manifest reflects final `goldfish_audit`/`drift_report`; failure is logged via `log_event` but does not change phase outcome
 
 ## Last updated
-2026-12-04 (skill 0.1.0)
+2026-12-06 (skill 0.1.0)

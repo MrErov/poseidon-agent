@@ -43,4 +43,4 @@ ConfigManager loads, validates, and resolves role/executor/model configuration f
 - **Workspace root validation:** an absolute root is a path that `Path.is_absolute()` returns true for on the current platform (Windows: drive letter or UNC; POSIX: starts with `/`); a `~`-prefixed path is accepted and expanded with `expanduser()` before validation. Raw relative roots are rejected before expansion. After expansion, reject root when it overlaps `repo_root` in any of three cases: root == `repo_root`, root is an ancestor of `repo_root`, or root is a descendant of `repo_root`. Roots that do not overlap `repo_root` are allowed; no project-name subfolder is appended.
 
 ## Last updated
-2026-12-04 (skill 0.1.0)
+2026-12-06 (skill 0.1.0)

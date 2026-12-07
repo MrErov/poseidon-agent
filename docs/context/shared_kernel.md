@@ -40,11 +40,11 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 ## Gotchas / Observed tech debt
 - `log_event` uses global mutable state with `threading.Lock`; not process-safe
 - `POSEIDON_LOG_JSON=1` enables JSONL but no structured fields standard (timestamp, event, arbitrary data)
-- No OpenTelemetry/OTLP integration despite observability user story
+- No OTLP/OpenTelemetry integration in the core logging path; `POSEIDON_OTLP_ENDPOINT` and `export_otlp_spans` are opt-in helpers and OpenTelemetry is imported lazily only when that path is used
 - `find_fatal_error` markers are hardcoded English strings; provider-specific
 - `_litellm.py` is a proxy module for test patching (`poseidon.core.litellm.completion`)
 - `get_working_dir()` behaves differently in PyInstaller (`sys.executable.parent`) vs script (`Path.cwd()`)
-- **US-004 (planned):** the six phase kinds for auto-export are the exact keys of `PHASE_ALIASES` / `PHASE_KINDS_BY_PREFIX`: `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`; this context is the single source of truth — no new phase kind is added by the workspace story
+- **US-004 (certified):** the six phase kinds for auto-export are the exact keys of `PHASE_ALIASES` / `PHASE_KINDS_BY_PREFIX`: `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`; this context is the single source of truth — no new phase kind is added by the workspace story
 
 ## Last updated
-2026-12-04 (skill 0.1.0)
+2026-12-06 (skill 0.1.0)

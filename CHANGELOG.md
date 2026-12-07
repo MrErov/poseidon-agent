@@ -1,14 +1,21 @@
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-06
+
 ### Added
+- **ICM workspace (US-004)**: `poseidon workspace init|export [--force]|check` mirrors specs, retained audits, drifts, `docs/context/*.md` and templates into a file-only ICM workspace at an absolute `workspace.root` outside the repository. `export: obsidian` adds an optional path-qualified wikilink mirror. Exports are deterministic (sorted manifest, atomic writes, scaffold-once), validate links and reachability, and never modify canonical artifacts. No network, MCP, Graphify or LLM calls are involved.
+- **Structured logging (US-001)**: JSONL events now carry correlation fields (`run_id`, `phase_id`, `attempt`, `spec_hash`, `executor`, `model`, `policy_version`, `parent_span_id`) and recursively redact seven sensitive keys before export.
+- **Observability helpers (US-001)**: `poseidon.utils` exposes a policy-expression evaluator (`evaluate_policy`), an opt-in OTLP/HTTP span exporter (`export_otlp_spans`) that imports OpenTelemetry only when `POSEIDON_OTLP_ENDPOINT` is set, and an atomic Grafana dashboard builder (`create_dashboard`).
 - **`poseidon demo`**: offline, deterministic walkthrough that runs the real `PhaseRunner` and `SpecStateMachine` against a throwaway project with a stubbed model. It writes a spec, blocks Phase 2, records a rejected audit and blocks Phase 2 again — no API key, no network, no files left behind. Recorded to `docs/assets/demo.gif` with `docs/demo.tape`.
 - **Subscription-first onboarding**: `poseidon config init` now asks how phases should run before asking for models, offering Claude Code, Codex, OpenCode and the LiteLLM API path. The first three reuse the login and plan of the CLI you already pay for, so Poseidon needs no API key of its own.
 - **`poseidon doctor` executor checks**: validates the local CLI configured in `config.yaml` (`claude`, `codex` or `opencode`) and fails when it is missing. API keys are reported as optional when a subscription executor is configured; `hc` is optional unless a role uses the herdr runtime.
+- **Hygiene tooling**: `poseidon clean` archives superseded audits and root scratch files into `.poseidon/archive/` instead of deleting them; `poseidon doctor --strict` fails on local residue; and Goldfish audits are capped at three rounds per spec unless `poseidon run ... --force` is passed.
 
 ### Changed
+- **Workspace config**: `workspace.export` (`none|icm|obsidian`), `workspace.root` and `workspace.auto` are validated by `ConfigManager`. Omitted `export` defaults to `none`; relative roots and roots that overlap the repository are rejected; `auto: true` requires an active export mode.
 - **CLI startup**: `litellm` is imported lazily on the first API call instead of during every command. `poseidon --version` and `poseidon demo` now start in about one second instead of waiting for LiteLLM's provider registry.
 - **README Quickstart**: leads with the subscription path (`poseidon config init` → Claude Code/Codex/OpenCode) and presents the API key as the alternative. Adds the offline demo GIF and trims the changelog section to the last five releases. `poseidon models list` now notes when model routing is ignored because a local CLI is running the phases.
-- **Tests**: Expanded coverage for subscription onboarding, executor switching, executor-aware `doctor` checks, the local-executor note in `models list`, the offline demo, Herdr fail-fast/artifact ownership, and local CLI tree kills and artifact adoption. Suite total: 238.
+- **Tests**: Expanded coverage for workspace config/export/check/auto-export, audit limits and retention, the offline demo, subscription onboarding, executor switching, executor-aware `doctor` checks, Herdr fail-fast/artifact ownership, and local CLI tree kills and artifact adoption. Suite total: 442.
 
 ### Fixed
 - **Herdr fail-fast**: `terminal.wait` now checks in every `min(wait_timeout_seconds, progress_interval_seconds)` (30 seconds by default) instead of blocking for 15 minutes, so progress and errors are visible while the agent runs. Fatal provider output (`AI_APICallError`, free-usage limits, invalid keys, missing models) kills the terminal tree and aborts with the cause instead of waiting for `total_timeout_seconds`. Patterns are configurable with `herdr.error_markers`.

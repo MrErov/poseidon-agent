@@ -15,7 +15,7 @@
       <img alt="License" src="https://img.shields.io/badge/license-MIT-green.svg" />
     </a>
     <a href="https://github.com/MrErov/poseidon-agent/tree/main/tests">
-      <img alt="Tests" src="https://img.shields.io/badge/tests-227%20passing-brightgreen.svg" />
+      <img alt="Tests" src="https://img.shields.io/badge/tests-442%20passing-brightgreen.svg" />
     </a>
     <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg" />
     <a href="https://github.com/MrErov/poseidon-agent/stargazers">
@@ -261,6 +261,25 @@ poseidon run --phase 1b --executor herdr --resume t19
 
 Sessions are saved to `.poseidon/sessions/` after every successful API call, so a timeout or network drop costs you nothing on retry.
 
+### Optional workspace mirror (ICM / Obsidian)
+
+Poseidon can mirror the artifacts it already writes into a file-only ICM workspace outside the repository. The mirror is opt-in, non-destructive and never calls a model, MCP server or the network; canonical files stay byte-identical.
+
+```yaml
+workspace:
+  export: icm          # none | icm | obsidian
+  root: ~/poseidon-workspace
+  auto: false          # true = export after every successful phase
+```
+
+```bash
+poseidon workspace init     # create the scaffold and indexes
+poseidon workspace export   # mirror specs, audits, drifts, context and templates
+poseidon workspace check    # validate links, reachability and the manifest
+```
+
+`root` must be absolute (or `~`-prefixed) and outside the repository. `export: obsidian` emits path-qualified wikilinks for Obsidian vaults; `icm` uses relative Markdown links. `export: none` turns the feature off. Audits and drifts stay linked to their specs, and only artifacts that still exist in the repository remain in the mirror.
+
 ### Agents & executors
 
 Poseidon runs phases through five interchangeable executors. Choose one per run with `--executor`, or bind it to a role in `config.yaml`.
@@ -452,11 +471,11 @@ This repository ships a working `.meta-skills/` directory, so a fresh clone can 
 
 ## Changelog Highlights
 
+- **v4.2.0 — Workspace & observability:** opt-in ICM/Obsidian mirror, correlated JSONL logs, and hygiene tooling for audits and scratch files.
 - **v4.1.3 — Integrity:** MIT license, unambiguous Unix binary names, and a repaired CI/docs pipeline.
 - **v4.1.2 — Releases:** the Windows installer fails loudly and every asset is verified before upload.
 - **v4.1.1 — Plug & Play:** `config init`, `models list`, and out-of-the-box phase routing.
 - **v4.1.0 — Multi-model routing:** `ModelRouter`, `model_routing`, and the TUI model selector.
-- **v4.0.0 — Golden Master:** responsive TUI, Herdr delegation, MCP manager, session resume, `doctor`, and JSONL logs.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history, including the 3.x line.
 

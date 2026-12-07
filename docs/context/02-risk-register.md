@@ -11,7 +11,7 @@
 | R7 | shared_kernel | `utils.log_event` uses global mutable state (`_LOG_ENABLED`, `_LOG_FILE`) | Not thread-safe across processes; `threading.Lock` only protects file write | low |
 | R8 | artifacts | Artifact validation trusts file mtime with 2-second tolerance | `was_written_since` uses `_MTIME_TOLERANCE_SECONDS = 2.0`; clock skew possible | low |
 | R9 | herdr_delegator | Complex terminal lifecycle (persistent, headless, headless_in_terminal) | 947 lines with multiple execution modes; state spread across instance vars | high |
-| R10 | shared_kernel | No OTLP export despite observability user story | `utils.py` only has JSONL logging; no OpenTelemetry integration | medium |
+| R10 | shared_kernel | OTLP export remains opt-in and separate from the core JSONL path | `export_otlp_spans` only runs with `POSEIDON_OTLP_ENDPOINT`; OpenTelemetry is imported lazily and the exporter has a 5 s timeout | low |
 
 ## Uncovered zones
 - `src/poseidon/tui.py` — Textual TUI (16k lines, not analyzed in detail)

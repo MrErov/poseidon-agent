@@ -5,7 +5,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 
 ## Responsibilities
 - Parse CLI arguments and subcommands (`run`, `status`, `demo`, `tui`, `doctor`, `config`, `mcp`, `models`, `workspace`, `clean`)
-- US-004 (planned): `workspace init|export|check` for the opt-in ICM/Obsidian mirror
+- `workspace init|export|check` for the opt-in ICM/Obsidian mirror (US-004, certified)
 - Resolve execution config via ConfigManager (CLI > role > phase role > default precedence)
 - Launch PhaseRunner with resolved executor, model, phase, spec, and context
 - Provide interactive wizard for phase/spec/role selection
@@ -23,7 +23,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `poseidon config init` — Interactive config.yaml creation wizard
 - `poseidon mcp list|sync` — MCP registry management
 - `poseidon models list` — Show model routing per role
-- `poseidon workspace init|export [--force]|check` — Manage the opt-in ICM/Obsidian mirror (US-004, planned)
+- `poseidon workspace init|export [--force]|check` — Manage the opt-in ICM/Obsidian mirror (US-004)
 
 ## Dependencies
 - Internal: orchestrator (PhaseRunner), config (ConfigManager), shared_kernel (types, utils, exceptions, console)
@@ -35,6 +35,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - Reads `specs/*.spec.md` for spec discovery
 - Writes `.poseidon/sessions/` for API resume (delegated to orchestrator)
 - Moves local-only residue to `.poseidon/archive/` (`specs/` and `scratch/`); never deletes
+- Writes the opt-in workspace mirror under `workspace.root`, outside the repository
 
 ## Commands
 - Build: `uv build` (hatchling)
@@ -48,4 +49,4 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `config.yaml` path resolution uses `get_working_dir()` which behaves differently in PyInstaller frozen mode
 
 ## Last updated
-2026-12-04 (skill 0.1.0)
+2026-12-06 (skill 0.1.0)
