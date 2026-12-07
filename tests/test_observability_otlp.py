@@ -347,6 +347,16 @@ class TestOTLPBuffer:
     ) -> None:
         spec = _phase_inputs(tmp_path)
         monkeypatch.setenv("POSEIDON_OTLP_ENDPOINT", "http://collector:4318/v1/traces")
+        top_level_calls = 0
+        original = utils.redact_sensitive
+
+        def spy(payload, depth=0, visited=None, max_depth=10, memo=None):
+            nonlocal top_level_calls
+            if depth == 0 and memo is None:
+                top_level_calls += 1
+            return original(payload, depth, visited, max_depth, memo)
+
+        monkeypatch.setattr(utils, "redact_sensitive", spy)
         batches, _ = _enable_fake_otel(monkeypatch, [True])
         runner = _runner(tmp_path, monkeypatch, StringIO())
 
@@ -378,6 +388,7 @@ class TestOTLPBuffer:
             assert span.attributes["poseidon.phase_id"] == "1b"
             assert span.attributes["poseidon.executor"] == "api"
             assert span.attributes["poseidon.model"] == "modelo"
+        assert top_level_calls == len(spans)
 
     def test_jsonl_write_failure_does_not_block_otlp(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -432,30 +443,6 @@ class TestOTLPBuffer:
         assert utils.flush_otlp_events() is False
         assert utils._STATE.buffer is None
         assert export.call_count == 1
-
-    def test_buffered_events_are_redacted_once(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("POSEIDON_OTLP_ENDPOINT", "http://collector:4318/v1/traces")
-        _set_context()
-        top_level_calls = 0
-        original = utils.redact_sensitive
-
-        def spy(payload, depth=0, visited=None, max_depth=10, memo=None):
-            nonlocal top_level_calls
-            if depth == 0 and memo is None:
-                top_level_calls += 1
-            return original(payload, depth, visited, max_depth, memo)
-
-        monkeypatch.setattr(utils, "redact_sensitive", spy)
-        _enable_fake_otel(monkeypatch, [True])
-        utils.log_event("llm_call", prompt="secret")
-
-        utils.flush_otlp_events()
-
-        assert top_level_calls == 1
-
 
 class TestOTLPRetryAndFailure:
     """T-6 and T-7: bounded retry, one fatal_error, no phase impact."""

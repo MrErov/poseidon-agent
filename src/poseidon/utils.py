@@ -31,18 +31,6 @@ def get_working_dir() -> Path:
 
 _LOG_LOCK = threading.Lock()
 _LOG_FILE: Path | None = None
-_CORRELATION_FIELDS = (
-    "run_id",
-    "phase_id",
-    "attempt",
-    "spec_hash",
-    "executor",
-    "model",
-    "policy_version",
-    "parent_span_id",
-)
-
-
 class _ObservabilityState(threading.local):
     """Thread-local correlation context and OTLP buffer for one phase run."""
 
@@ -796,7 +784,14 @@ def export_otlp_spans(
 
     has_otel, modules = _try_import_opentelemetry()
     if not has_otel:
-        log_event("fatal_error", error="OTLP export failed", phase="unknown")
+        # Preserve US-001's default error text; US-002's flush uses the
+        # uniform AC-4 message after its final attempt.
+        error = (
+            "OTLP export failed"
+            if attempts != 1 or budget_seconds is not None
+            else "OTLP export failed: opentelemetry not available"
+        )
+        log_event("fatal_error", error=error, phase="unknown")
         return False
 
     budget = timeout if budget_seconds is None else budget_seconds
