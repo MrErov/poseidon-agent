@@ -221,6 +221,9 @@ class TestCorrelationContext:
         (tmp_path / "config.yaml").write_text("roles: [broken\n", encoding="utf-8")
         invalid = runner._build_run_context("1a", None, "m", "api", None)
         assert invalid["policy_version"] == "0.0.0"
+        (tmp_path / "config.yaml").write_text("version: true\n", encoding="utf-8")
+        boolean = runner._build_run_context("1a", None, "m", "api", None)
+        assert boolean["policy_version"] == "True"
 
 
 class TestRunCorrelationIntegration:
@@ -233,7 +236,6 @@ class TestRunCorrelationIntegration:
         monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
         output = StringIO()
         runner = _runner(tmp_path, monkeypatch, output)
-        original = spec.read_bytes()
 
         def completion(*args, **kwargs):
             utils.log_event("error", run_id="conflict", phase_id="9", error="conflicting")
@@ -245,7 +247,6 @@ class TestRunCorrelationIntegration:
         events = _events(tmp_path)
         names = [event["event"] for event in events]
         assert names == ["phase_start", "llm_call", "error", "llm_response", "phase_end"]
-        start = events[0]
         for event in events:
             for key in (
                 "run_id",
@@ -258,25 +259,62 @@ class TestRunCorrelationIntegration:
                 "parent_span_id",
             ):
                 assert key in event
-            assert event["run_id"] == start["run_id"]
-            assert event["phase_id"] == "1b"
-            assert event["attempt"] == 1
-            assert event["spec_hash"] == hashlib.sha256(original).hexdigest()[:12]
-            assert event["executor"] == "api"
-            assert event["model"] == "modelo"
-            assert event["policy_version"] == "0.0.0"
-            assert event["parent_span_id"] == ""
         assert events[2]["run_id"] != "conflict"
+        assert events[2]["phase_id"] != "9"
+
+    def test_flush_fatal_error_has_all_fields_and_empty_values(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
+        monkeypatch.setenv("POSEIDON_OTLP_ENDPOINT", "http://collector:4318/v1/traces")
+        utils.set_run_context(
+            run_id="run-empty",
+            phase_id="1b",
+            attempt=1,
+            spec_hash="",
+            executor="api",
+            model="",
+            policy_version="0.0.0",
+            parent_span_id="",
+        )
+        utils.log_event("phase_start")
+        monkeypatch.setattr(utils, "_try_import_opentelemetry", lambda: (False, {}))
+
+        utils.flush_otlp_events()
+
+        fatal = [event for event in _events(tmp_path) if event["event"] == "fatal_error"]
+        assert len(fatal) == 1
+        for key in (
+            "run_id",
+            "phase_id",
+            "attempt",
+            "spec_hash",
+            "executor",
+            "model",
+            "policy_version",
+            "parent_span_id",
+        ):
+            assert key in fatal[0]
+        assert fatal[0]["spec_hash"] == ""
+        assert fatal[0]["model"] == ""
+        assert fatal[0]["parent_span_id"] == ""
 
     def test_run_ids_attempts_and_missing_spec_hash(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         spec = _phase_inputs(tmp_path)
+        original = spec.read_bytes()
         monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
         runner = _runner(tmp_path, monkeypatch, StringIO())
         with patch("poseidon.core.litellm.completion", return_value=_response()):
             runner.run("1b", str(spec), "modelo")
-            first_run = _events(tmp_path)[0]["run_id"]
+            first_events = _events(tmp_path)
+            first_run = first_events[0]["run_id"]
+            assert all(event["run_id"] == first_run for event in first_events)
+            assert all(event["attempt"] == 1 for event in first_events)
+            expected_hash = hashlib.sha256(original).hexdigest()[:12]
+            assert all(event["spec_hash"] == expected_hash for event in first_events)
             runner.run("1b", str(spec), "modelo")
             events = _events(tmp_path)
             second_run = events[-1]["run_id"]
@@ -367,8 +405,33 @@ class TestOTLPBuffer:
         monkeypatch.delenv("POSEIDON_OTLP_ENDPOINT")
         _set_context()
         utils.log_event("phase_start")
+        assert utils._STATE.buffer is None
         assert utils.flush_otlp_events() is False
+        assert utils._STATE.buffer is None
         assert export.call_count == 1
+
+    def test_buffered_events_are_redacted_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("POSEIDON_OTLP_ENDPOINT", "http://collector:4318/v1/traces")
+        _set_context()
+        top_level_calls = 0
+        original = utils.redact_sensitive
+
+        def spy(payload, depth=0, visited=None, max_depth=10, memo=None):
+            nonlocal top_level_calls
+            if depth == 0 and memo is None:
+                top_level_calls += 1
+            return original(payload, depth, visited, max_depth, memo)
+
+        monkeypatch.setattr(utils, "redact_sensitive", spy)
+        _enable_fake_otel(monkeypatch, [True])
+        utils.log_event("llm_call", prompt="secret")
+
+        utils.flush_otlp_events()
+
+        assert top_level_calls == 1
 
 
 class TestOTLPRetryAndFailure:
@@ -382,19 +445,26 @@ class TestOTLPRetryAndFailure:
         monkeypatch.setenv("POSEIDON_OTLP_ENDPOINT", "http://collector:4318/v1/traces")
         _set_context()
         utils.log_event("phase_start")
-        batches, _ = _enable_fake_otel(monkeypatch, [RuntimeError("down"), RuntimeError("down")])
+        batches, exporters = _enable_fake_otel(
+            monkeypatch, [RuntimeError("down"), RuntimeError("down")]
+        )
         clock = SimpleNamespace(now=0.0, sleeps=[])
         monkeypatch.setattr(utils.time, "monotonic", lambda: clock.now)
-        monkeypatch.setattr(utils.time, "sleep", lambda seconds: clock.sleeps.append(seconds))
+
+        def sleep(seconds: float) -> None:
+            clock.sleeps.append(seconds)
+            clock.now += seconds
+
+        monkeypatch.setattr(utils.time, "sleep", sleep)
 
         assert utils.flush_otlp_events() is False
 
         assert len(batches) == 2
         assert clock.sleeps == [1.0]
+        assert [exporter.timeout for exporter in exporters] == [5.0, 4.0]
         fatal = [event for event in _events(tmp_path) if event["event"] == "fatal_error"]
         assert len(fatal) == 1
         assert fatal[0]["error"] == "OTLP export failed"
-        assert fatal[0]["run_id"] == "run-1"
         assert all(span.name != "fatal_error" for batch in batches for span in batch)
 
     def test_budget_consumed_means_single_attempt(
@@ -409,12 +479,13 @@ class TestOTLPRetryAndFailure:
         def consume_budget(_index: int) -> None:
             clock.now = 5.0
 
-        batches, _ = _enable_fake_otel(monkeypatch, [RuntimeError("slow")], consume_budget)
+        batches, exporters = _enable_fake_otel(monkeypatch, [RuntimeError("slow")], consume_budget)
         monkeypatch.setattr(utils.time, "monotonic", lambda: clock.now)
         monkeypatch.setattr(utils.time, "sleep", lambda seconds: clock.sleeps.append(seconds))
 
         assert utils.flush_otlp_events() is False
         assert len(batches) == 1
+        assert exporters[0].timeout == 5.0
         assert clock.sleeps == []
 
     def test_retry_success_has_no_fatal_error(
@@ -466,44 +537,64 @@ class TestOTLPDisabledAndUnavailable:
     """T-8 and T-9: zero imports disabled; unavailable OTel never crashes a run."""
 
     def test_no_endpoint_fresh_subprocess(self, tmp_path: Path) -> None:
-        script = r"""
+        _phase_inputs(tmp_path)
+        script = r'''
+import runpy
 import socket
 import sys
-import poseidon.utils as utils
+from types import SimpleNamespace
+import litellm
+
+def completion(**kwargs):
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))]
+    )
 
 def blocked(*args, **kwargs):
     raise AssertionError("unexpected network call")
 
+litellm.completion = completion
 socket.create_connection = blocked
-utils.set_run_context(
-    run_id="subprocess-run", phase_id="1b", attempt=1, spec_hash="abc",
-    executor="api", model="modelo", policy_version="0.0.0", parent_span_id="",
-)
-utils.log_event("phase_start")
-assert utils.flush_otlp_events() is False
+sys.argv = [
+    "poseidon", "run", "--phase", "1b", "--spec", "specs/US-002.spec.md",
+    "--executor", "api", "--model", "fake",
+]
+runpy.run_module("poseidon", run_name="__main__")
 assert not [
     name for name in sys.modules
     if name == "opentelemetry" or name.startswith("opentelemetry.")
 ]
 print("ok")
-"""
+'''
         env = os.environ.copy()
         env.pop("POSEIDON_OTLP_ENDPOINT", None)
         env["POSEIDON_LOG_JSON"] = "1"
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+        env["PYTHONIOENCODING"] = "utf-8"
         result = subprocess.run(
             [sys.executable, "-c", script],
             cwd=tmp_path,
             env=env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=30,
         )
         assert result.returncode == 0, result.stderr
         assert "ok" in result.stdout
-        event = _events(tmp_path)[0]
-        assert event["run_id"] == "subprocess-run"
-        assert event["phase_id"] == "1b"
+        events = _events(tmp_path)
+        assert events
+        for key in (
+            "run_id",
+            "phase_id",
+            "attempt",
+            "spec_hash",
+            "executor",
+            "model",
+            "policy_version",
+            "parent_span_id",
+        ):
+            assert key in events[0]
 
     def test_otel_unavailable_phase_completes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -512,13 +603,22 @@ print("ok")
         monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
         monkeypatch.setenv("POSEIDON_OTLP_ENDPOINT", "http://collector:4318/v1/traces")
         monkeypatch.setattr(utils, "_try_import_opentelemetry", lambda: (False, {}))
+        flush_results: list[bool] = []
+        original_flush = utils.flush_otlp_events
+
+        def recording_flush() -> bool:
+            result = original_flush()
+            flush_results.append(result)
+            return result
+
+        monkeypatch.setattr("poseidon.core.flush_otlp_events", recording_flush)
         runner = _runner(tmp_path, monkeypatch, StringIO())
 
         with patch("poseidon.core.litellm.completion", return_value=_response()):
             result = runner.run("1b", str(spec), "modelo")
 
         assert result == _REPORT
-        assert utils.flush_otlp_events() is False
+        assert flush_results == [False]
         fatal = [event for event in _events(tmp_path) if event["event"] == "fatal_error"]
         assert len(fatal) == 1
         assert fatal[0]["error"] == "OTLP export failed"

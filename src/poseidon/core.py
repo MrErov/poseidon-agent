@@ -229,7 +229,7 @@ class PhaseRunner:
             value = ConfigManager().load().get("version")
         except Exception:
             return "0.0.0"
-        if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        if not isinstance(value, (str, int, float, bool)):
             return "0.0.0"
         return str(value).strip() or "0.0.0"
 

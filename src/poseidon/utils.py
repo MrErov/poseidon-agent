@@ -48,7 +48,7 @@ class _ObservabilityState(threading.local):
 
     def __init__(self) -> None:
         self.context: dict[str, Any] | None = None
-        self.buffer: list[dict[str, Any]] = []
+        self.buffer: list[dict[str, Any]] | None = None
         self.flushing = False
 
 
@@ -77,14 +77,14 @@ def set_run_context(
         "policy_version": policy_version,
         "parent_span_id": parent_span_id,
     }
-    _STATE.buffer = []
+    _STATE.buffer = [] if os.environ.get("POSEIDON_OTLP_ENDPOINT") else None
     _STATE.flushing = False
 
 
 def clear_run_context() -> None:
     """Clear the active run context and discard any unflushed events."""
     _STATE.context = None
-    _STATE.buffer = []
+    _STATE.buffer = None
     _STATE.flushing = False
 
 
@@ -93,7 +93,7 @@ def flush_otlp_events() -> bool:
     if not _STATE.buffer:
         return False
     events = _STATE.buffer
-    _STATE.buffer = []
+    _STATE.buffer = None
     _STATE.flushing = True
     try:
         return export_otlp_spans(
@@ -163,6 +163,8 @@ def log_event(event_type: str, **data: Any) -> None:
 
     if should_buffer:
         try:
+            if _STATE.buffer is None:
+                _STATE.buffer = []
             _STATE.buffer.append(entry)
         except Exception:
             pass  # OTLP buffering must never break JSONL logging
@@ -753,7 +755,9 @@ def _export_otlp_once(events: list[dict], modules: dict, endpoint: str, timeout:
 
     spans = []
     for event in events:
-        safe_event = redact_sensitive(event)
+        # ``log_event`` already redacted buffered events; direct US-001 calls
+        # outside a flush still redact here before export.
+        safe_event = event if _STATE.flushing else redact_sensitive(event)
         span = tracer.start_span(safe_event.get("event", "unknown"))
         span.set_attribute("poseidon.run_id", safe_event.get("run_id", ""))
         span.set_attribute("poseidon.phase_id", safe_event.get("phase_id", ""))
