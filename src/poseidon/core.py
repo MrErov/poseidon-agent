@@ -43,6 +43,8 @@ from poseidon.types import (
 )
 from poseidon.utils import (
     clear_run_context,
+    create_dashboard,
+    evaluate_policy,
     flush_otlp_events,
     get_working_dir,
     log_event,
@@ -160,8 +162,11 @@ class PhaseRunner:
         set_run_context(
             **self._build_run_context(phase, spec_path, model_name, executor, resume_session)
         )
+        self._last_message_count = 0
+        self._last_response_length = 0
+        outcome: dict[str, Any] = {"status": "error", "error": None, "error_type": None}
         try:
-            return self._run_phase(
+            result = self._run_phase(
                 phase,
                 spec_path,
                 model_name,
@@ -172,11 +177,63 @@ class PhaseRunner:
                 resume_session,
                 force,
             )
+            outcome["status"] = "success"
+            return result
+        except Exception as exc:
+            outcome["error"] = str(exc)
+            outcome["error_type"] = type(exc).__name__
+            raise
         finally:
+            outcome["message_count"] = self._last_message_count
+            outcome["response_length"] = self._last_response_length
+            self._evaluate_run_policies(phase, executor, model_name, outcome)
             try:
                 flush_otlp_events()
             finally:
                 clear_run_context()
+
+    def _evaluate_run_policies(
+        self,
+        phase: str,
+        executor: str,
+        model_name: str | None,
+        outcome: dict[str, Any],
+    ) -> None:
+        """Evaluate YAML policies against the run's final event (US-003)."""
+        try:
+            config = ConfigManager().load()
+        except Exception as exc:
+            log_event(
+                "error",
+                error=f"policy config load failed: {exc}",
+                error_type=type(exc).__name__,
+                phase=phase,
+            )
+            return
+
+        if not config.get("policies"):
+            return
+
+        final_event = {
+            "phase": phase,
+            "executor": executor,
+            "model": model_name or "",
+            "message_count": outcome["message_count"],
+            "response_length": outcome["response_length"],
+            "error": outcome["error"],
+            "error_type": outcome["error_type"],
+            "status": outcome["status"],
+            "event": "phase_end" if outcome["status"] == "success" else "error",
+        }
+        try:
+            evaluate_policy(final_event, config)
+        except Exception as exc:
+            log_event(
+                "error",
+                error=f"policy evaluation failed: {exc}",
+                error_type=type(exc).__name__,
+                phase=phase,
+            )
 
     def _build_run_context(
         self,
@@ -337,6 +394,7 @@ class PhaseRunner:
             phase_kind=phase_kind,
             resumed_messages=resumed_messages,
         )
+        self._last_message_count = len(messages)
 
         log_event(
             "llm_call",
@@ -366,6 +424,7 @@ class PhaseRunner:
             )
             raise
 
+        self._last_response_length = len(content)
         log_event("llm_response", phase=phase, executor=executor, response_length=len(content))
 
         # Save session for API executor (for potential resume)
@@ -414,6 +473,18 @@ class PhaseRunner:
             self._update_spec_metadata(spec_file, content, artifact_path, phase_kind)
         if phase_kind == "goldfish" and artifact_path is not None:
             self._retain_audit_history(spec_file, artifact_path)
+
+        # US-003: dashboard hook after successful phase 1a artifact save
+        if phase_kind == "spec" and artifact_path is not None:
+            try:
+                create_dashboard()
+            except Exception as exc:
+                log_event(
+                    "fatal_error",
+                    error="dashboard generation failed",
+                    error_type=type(exc).__name__,
+                    phase=phase,
+                )
 
         # US-004: Auto-export hook after metadata update for all six phase kinds
         if phase_kind in {"context", "spec", "goldfish", "tdd", "odd", "drift"}:

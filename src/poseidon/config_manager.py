@@ -49,6 +49,7 @@ class ConfigManager:
         "herdr",
         "model_routing",
         "workspace",
+        "policies",
     }
     _ROLE_KEYS = {"executor", "model", "runtime", "agent", "name_prefix", "herdr"}
     _HERDR_DEFAULTS = {
@@ -479,7 +480,44 @@ class ConfigManager:
                     f"workspace unknown keys: {sorted(unknown_ws)}"
                 )
 
+        self._validate_policies(data)
+
         return data
+
+    @staticmethod
+    def _validate_policies(data: dict[str, Any]) -> None:
+        """US-003: structural validation for the optional policies list."""
+        if "policies" not in data:
+            return
+        policies = data["policies"]
+        if policies is None:
+            raise ConfigValidationError("'policies' must be a list of rules, got null")
+        if not isinstance(policies, list):
+            raise ConfigValidationError(f"'policies' must be a list, got {type(policies).__name__}")
+        seen_ids: set[str] = set()
+        for index, rule in enumerate(policies):
+            if not isinstance(rule, dict):
+                raise ConfigValidationError(f"policies[{index}]: must be a mapping")
+            unknown_keys = set(rule) - {"id", "when", "action"}
+            if unknown_keys:
+                raise ConfigValidationError(
+                    f"policies[{index}]: unknown keys: {sorted(unknown_keys)}"
+                )
+            for key in ("id", "when"):
+                value = rule.get(key)
+                if not isinstance(value, str) or not value.strip():
+                    raise ConfigValidationError(
+                        f"policies[{index}].{key}: must be a non-empty string"
+                    )
+            action = rule.get("action")
+            if action not in ("allow", "deny"):
+                raise ConfigValidationError(
+                    f"policies[{index}].action: must be 'allow' or 'deny'"
+                )
+            rule_id = rule["id"]
+            if rule_id in seen_ids:
+                raise ConfigValidationError(f"policies[{index}]: duplicate id '{rule_id}'")
+            seen_ids.add(rule_id)
 
 
 _DEFAULT_PHASE_ROLES = {

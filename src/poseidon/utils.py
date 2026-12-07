@@ -145,8 +145,8 @@ def log_event(event_type: str, **data: Any) -> None:
         safe_data = data  # Logging must never break the caller
     entry = {
         "timestamp": time.time(),
-        "event": event_type,
         **safe_data,
+        "event": event_type,
     }
 
     if should_buffer:
