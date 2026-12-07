@@ -136,9 +136,17 @@ class ExecutionEngine:
     @staticmethod
     def _extract_content(response: Any) -> str:
         try:
-            content = response.choices[0].message.content
+            message = response.choices[0].message
         except (AttributeError, IndexError, TypeError) as exc:
             raise CompletionError("Unexpected response format.") from exc
-        if not isinstance(content, str) or not content.strip():
+
+        content = getattr(message, "content", None)
+        reasoning = getattr(message, "reasoning_content", None)
+
+        # Some providers (e.g., NVIDIA NIM Nemotron) return the actual response
+        # in reasoning_content instead of content.
+        candidate = reasoning if content is None or not content.strip() else content
+
+        if not isinstance(candidate, str) or not candidate.strip():
             raise CompletionError("Empty response or no text content.")
-        return content
+        return candidate
