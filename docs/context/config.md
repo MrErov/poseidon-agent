@@ -4,13 +4,14 @@
 ConfigManager loads, validates, and resolves role/executor/model configuration from optional `config.yaml` without imposing configuration on projects that don't use it.
 
 ## Responsibilities
-- Load and validate `config.yaml` (version, default_role, roles, phase_roles, herdr, model_routing, **workspace**)
+- Load and validate `config.yaml` (version, default_role, roles, phase_roles, herdr, model_routing, **workspace**, **policies**)
 - Resolve execution config with precedence: CLI args > role config > phase_roles > default_role > built-in defaults
 - Provide model routing (planner, coder, reviewer, default) with fallbacks
 - Validate Herdr settings (timeouts, modes, launch types, error markers)
 - Validate optional `workspace` config (`export: none|icm|obsidian`, `root`, `auto`) and normalize absent values: absent config file → `{}`; absent `workspace` key → `export: none`, `auto: false`, `root: null`; `workspace` without `export` → `none`; absent `auto` → `false`; unknown keys/type errors raise `ConfigValidationError`
 - Create default configuration via `create_default_config()`
 - Atomically save config via `save_config()`
+- **US-003 (certified): policies validation** — `_validate_policies()` checks the optional `policies` list: each rule must be a mapping with exactly `id`, `when`, `action`; `id`/`when` must be non-empty strings; `action` must be `allow` or `deny`; ids must be unique. Top-level `null`/non-list raises with the `policies` key; per-rule violations name the offending index and key.
 
 ## Public interface
 - `ConfigManager(config_path)` — Constructor; defaults to `get_working_dir() / "config.yaml"`
@@ -43,4 +44,4 @@ ConfigManager loads, validates, and resolves role/executor/model configuration f
 - **Workspace root validation:** an absolute root is a path that `Path.is_absolute()` returns true for on the current platform (Windows: drive letter or UNC; POSIX: starts with `/`); a `~`-prefixed path is accepted and expanded with `expanduser()` before validation. Raw relative roots are rejected before expansion. After expansion, reject root when it overlaps `repo_root` in any of three cases: root == `repo_root`, root is an ancestor of `repo_root`, or root is a descendant of `repo_root`. Roots that do not overlap `repo_root` are allowed; no project-name subfolder is appended.
 
 ## Last updated
-2026-12-06 (skill 0.1.0)
+2026-12-07 (skill 0.1.0)

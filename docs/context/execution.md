@@ -35,7 +35,7 @@ ExecutionEngine and delegators run inference through LiteLLM API or delegate to 
 - Fatal error detection (`failures.find_fatal_error`) uses hardcoded markers; provider-specific
 - Local CLI command lines hardcoded (`claude -p`, `codex exec -`, `opencode run`); CLI updates may break
 - `HerdrDelegator._wait_for_turn` polls with progress reporting; total timeout per phase configurable
-- No structured observability (spans, traces) — only JSONL logging via `utils.log_event`
+- Execution emits JSONL events through `utils.log_event`; the orchestrator adds run correlation and exports buffered OTLP spans when `POSEIDON_OTLP_ENDPOINT` is set
 
 ## Last updated
-2026-12-04 (skill 0.1.0)
+2026-12-07 (skill 0.1.0)

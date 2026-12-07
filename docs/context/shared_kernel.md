@@ -5,7 +5,7 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 
 ## Responsibilities
 - **types.py**: SpecStatus enum, VALID_TRANSITIONS, phase patterns, aliases, kind mappings, frontmatter splitting
-- **utils.py**: `get_working_dir()` (handles PyInstaller frozen mode), structured JSONL logging (`log_event` with `POSEIDON_LOG_JSON=1`), and the US-001 observability helpers (`redact_sensitive`, `export_otlp_spans`, `create_dashboard`, `evaluate_policy`); error events use `log_event("error", error=<message>, error_type=<type>, phase=<phase>)`, where the event type is positional and `error`/`error_type`/`phase` are keyword-only data fields
+- **utils.py**: `get_working_dir()` (handles PyInstaller frozen mode), structured JSONL logging and run-scoped OTLP buffering via `log_event`, plus the US-001 observability helpers (`redact_sensitive`, `export_otlp_spans`, `create_dashboard`, `evaluate_policy`); error events use `log_event("error", error=<message>, error_type=<type>, phase=<phase>)`, where the positional event type wins over any `event` key in the data payload
 - **exceptions.py**: Exception hierarchy (PoseidonError, InputValidationError, GateError, CompletionError, ArtifactSaveError, IllegalTransitionError, ConfigError, ConfigValidationError, DelegationError)
 - **console.py**: `configure_utf8_output()` for Windows legacy console UTF-8 reconfiguration
 - **failures.py**: `DEFAULT_FATAL_MARKERS` tuple, `strip_ansi()`, `find_fatal_error()` for detecting unrecoverable provider failures
@@ -18,7 +18,7 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 - `PHASE_ALIASES`, `PHASE_KINDS_BY_PREFIX` — Phase resolution constants (`context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`)
 - `_split_frontmatter(content)` — Returns (opening, body, closing) or None
 - `get_working_dir()` — Returns workspace Path (handles frozen binary)
-- `log_event(event_type, **data)` — JSONL logging to `.poseidon/logs/poseidon.log.jsonl` when `POSEIDON_LOG_JSON=1`
+- `log_event(event_type, **data)` — JSONL logging to `.poseidon/logs/poseidon.log.jsonl` when `POSEIDON_LOG_JSON=1`, with independent buffering when `POSEIDON_OTLP_ENDPOINT` is set
 - `redact_sensitive(payload)`, `export_otlp_spans(events)`, `create_dashboard(output_path=None)`, `evaluate_policy(event, config)` — US-001 observability helpers (redaction, OTLP, dashboard, policies)
 - 12 event types: `llm_call`, `llm_response`, `phase_end`, `error`, `phase_start`, `phase_retry`, `phase_resume`, `state_transition`, `artifact_written`, `policy_decision`, `fatal_error`, `human_override`
 - 15-field event schema: 9 base fields (`phase`, `executor`, `model`, `message_count`, `response_length`, `error`, `error_type`, `status`, `event`) plus 6 correlation fields (`run_id`, `phase_id`, `attempt`, `spec_hash`, `policy_version`, `parent_span_id`)
@@ -33,7 +33,8 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 - External: enum, re, yaml, json, threading, time, pathlib, sys, os, dataclasses
 
 ## Persistence / State
-- `utils._LOG_ENABLED`, `_LOG_FILE`, `_LOG_LOCK` — Global mutable logging state
+- `utils._LOG_FILE`, `_LOG_LOCK` — Process-global log-file cache and write lock
+- `utils._STATE` — Thread-local run context, OTLP buffer and flush guard
 - `utils._get_log_file()` creates `.poseidon/logs/` directory on first use
 
 ## Commands
@@ -42,9 +43,9 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 - Run: Used by all other contexts
 
 ## Gotchas / Observed tech debt
-- `log_event` uses global mutable state with `threading.Lock`; not process-safe
+- `log_event` uses a process-global file cache with `threading.Lock` and thread-local run state; it is not process-safe
 - `POSEIDON_LOG_JSON=1` enables JSONL using the US-001 15-field schema; correlation fields are populated by the orchestrator (US-002)
-- US-001 certifies the opt-in observability helpers; OpenTelemetry is imported lazily only when `POSEIDON_OTLP_ENDPOINT` is set. US-002 (OTLP/run correlation) and US-003 (dashboard hook/policy evaluation) are the integration stories; until they land, the helpers are not called by the core run path
+- US-001 certifies the opt-in observability helpers; OpenTelemetry is imported lazily only when `POSEIDON_OTLP_ENDPOINT` is set. US-002 integrates run correlation and the terminal OTLP flush; US-003 integrates the phase-1a dashboard hook and terminal policy evaluation into the core run path
 - `find_fatal_error` markers are hardcoded English strings; provider-specific
 - `_litellm.py` is a proxy module for test patching (`poseidon.core.litellm.completion`)
 - `get_working_dir()` behaves differently in PyInstaller (`sys.executable.parent`) vs script (`Path.cwd()`)

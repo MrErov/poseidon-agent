@@ -15,7 +15,7 @@
       <img alt="License" src="https://img.shields.io/badge/license-MIT-green.svg" />
     </a>
     <a href="https://github.com/MrErov/poseidon-agent/tree/main/tests">
-      <img alt="Tests" src="https://img.shields.io/badge/tests-442%20passing-brightgreen.svg" />
+      <img alt="Tests" src="https://img.shields.io/badge/tests-494%20passing-brightgreen.svg" />
     </a>
     <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg" />
     <a href="https://github.com/MrErov/poseidon-agent/stargazers">
@@ -261,6 +261,29 @@ poseidon run --phase 1b --executor herdr --resume t19
 
 Sessions are saved to `.poseidon/sessions/` after every successful API call, so a timeout or network drop costs you nothing on retry.
 
+### Observability and audit policies
+
+JSONL logging and OTLP export are independent opt-ins:
+
+```bash
+export POSEIDON_LOG_JSON=1
+export POSEIDON_OTLP_ENDPOINT=http://localhost:4318/v1/traces  # optional
+```
+
+Logs go to `.poseidon/logs/poseidon.log.jsonl`. With an OTLP endpoint, Poseidon also buffers the run's correlated events and flushes them at the terminal state with a 5-second budget and one retry. Export failures never change the phase result.
+
+A successful phase 1a also generates `docs/observability/grafana-dashboard.json` with eight importable panels. Optional policies in `config.yaml` are evaluated once against the terminal event:
+
+```yaml
+version: "1.0.0"
+policies:
+  - id: deny-herdr
+    when: "executor == 'herdr'"
+    action: deny       # allow | deny
+```
+
+The first matching rule emits a correlated `policy_decision` with evidence to the enabled sinks. `deny` is audit-only: it records the decision but never blocks or changes a phase.
+
 ### Optional workspace mirror (ICM / Obsidian)
 
 Poseidon can mirror the artifacts it already writes into a file-only ICM workspace outside the repository. The mirror is opt-in, non-destructive and never calls a model, MCP server or the network; canonical files stay byte-identical.
@@ -471,11 +494,11 @@ This repository ships a working `.meta-skills/` directory, so a fresh clone can 
 
 ## Changelog Highlights
 
+- **v4.3.0 — End-to-end observability:** correlated OTLP export, automatic Grafana dashboards, and auditable YAML policy decisions.
 - **v4.2.0 — Workspace & observability:** opt-in ICM/Obsidian mirror, correlated JSONL logs, and hygiene tooling for audits and scratch files.
 - **v4.1.3 — Integrity:** MIT license, unambiguous Unix binary names, and a repaired CI/docs pipeline.
 - **v4.1.2 — Releases:** the Windows installer fails loudly and every asset is verified before upload.
 - **v4.1.1 — Plug & Play:** `config init`, `models list`, and out-of-the-box phase routing.
-- **v4.1.0 — Multi-model routing:** `ModelRouter`, `model_routing`, and the TUI model selector.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history, including the 3.x line.
 

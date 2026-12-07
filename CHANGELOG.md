@@ -1,5 +1,20 @@
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-07
+
+### Added
+- **Run-scoped OTLP export (US-002)**: every run now carries its correlation context through JSONL and an independent, thread-local OTLP buffer. The terminal flush has a 5-second total budget and one retry after 1 second; collector failures are logged without changing phase results.
+- **Automatic Grafana dashboard (US-003)**: a successful phase 1a artifact save now creates `docs/observability/grafana-dashboard.json` with the eight certified observability panels. Generation is best-effort and never changes the phase output or saved spec.
+- **Auditable YAML policies (US-003)**: `config.yaml` accepts structurally validated `policies` rules (`id`, `when`, `action`). The first matching rule emits one correlated `policy_decision` with evidence after each terminal run; `deny` is deliberately audit-only and does not block execution.
+
+### Changed
+- **Tests**: expanded run-correlation, OTLP retry/failure, dashboard-hook, policy-validation, final-event and cross-hook independence coverage. Suite total: 503 collected (494 passed, 9 skipped on this Windows environment).
+
+### Fixed
+- **TDD re-entry**: phase 2 can process specs already marked `implemented`, allowing implementation fixes before a new drift round.
+- **Provider response fallback**: LiteLLM responses with empty `content` now fall back to `reasoning_content` instead of failing with an empty completion.
+- **Decision event integrity**: an input event's `event` field can no longer overwrite the explicit `policy_decision` event type.
+
 ## [4.2.0] - 2026-12-06
 
 ### Added
