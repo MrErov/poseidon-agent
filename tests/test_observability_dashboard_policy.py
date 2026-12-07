@@ -15,10 +15,37 @@ from rich.console import Console
 from poseidon import utils
 from poseidon.config_manager import ConfigManager
 from poseidon.core import PhaseRunner
-from poseidon.exceptions import CompletionError, ConfigValidationError
+from poseidon.exceptions import CompletionError, ConfigValidationError, InputValidationError
 
 _REPORT = "---\neffective_verdict: audited\n---\n# Audit report\n"
 _SPEC_CONTENT = "---\nus_id: US-003\nstatus: draft\n---\n# Spec\n"
+_FINAL_EVENT_KEYS = {
+    "phase",
+    "executor",
+    "model",
+    "message_count",
+    "response_length",
+    "error",
+    "error_type",
+    "status",
+    "event",
+    "run_id",
+    "phase_id",
+    "attempt",
+    "spec_hash",
+    "policy_version",
+    "parent_span_id",
+}
+_CORRELATION_KEYS = (
+    "run_id",
+    "phase_id",
+    "attempt",
+    "spec_hash",
+    "executor",
+    "model",
+    "policy_version",
+    "parent_span_id",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -95,6 +122,22 @@ class TestDashboardHook:
     ) -> None:
         spec = _phase_inputs(tmp_path)
         runner = _runner(tmp_path, monkeypatch, StringIO())
+        call_order: list[str] = []
+        original_save = PhaseRunner._save_artifact
+
+        def track_save(self, *args, **kwargs):
+            result = original_save(self, *args, **kwargs)
+            call_order.append("save_artifact")
+            return result
+
+        def track_dashboard(*args, **kwargs):
+            call_order.append("create_dashboard")
+            return original_dashboard(*args, **kwargs)
+
+        original_dashboard = utils.create_dashboard
+        monkeypatch.setattr("poseidon.core.create_dashboard", track_dashboard)
+        monkeypatch.setattr(PhaseRunner, "_save_artifact", track_save)
+
         with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
             runner.run("1a", str(spec), "modelo")
 
@@ -102,6 +145,20 @@ class TestDashboardHook:
         assert dashboard_path.is_file()
         data = json.loads(dashboard_path.read_text(encoding="utf-8"))
         assert len(data["panels"]) == 8
+        assert call_order == ["save_artifact", "create_dashboard"]
+
+    def test_dashboard_created_on_spec_alias(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec = _phase_inputs(tmp_path)
+        runner = _runner(tmp_path, monkeypatch, StringIO())
+        dashboard_mock = Mock(wraps=utils.create_dashboard)
+        monkeypatch.setattr("poseidon.core.create_dashboard", dashboard_mock)
+
+        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
+            runner.run("spec", str(spec), "modelo")
+
+        dashboard_mock.assert_called_once()
 
     def test_dashboard_not_called_on_other_phase(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -142,15 +199,31 @@ class TestDashboardHook:
     ) -> None:
         spec = _phase_inputs(tmp_path)
         monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
-        runner = _runner(tmp_path, monkeypatch, StringIO())
+        output = StringIO()
+        runner = _runner(tmp_path, monkeypatch, output)
+        stdout_before: list[str] = []
+
+        def failing_dashboard():
+            stdout_before.append(output.getvalue())
+            raise OSError("disk full")
+
         with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
-            with patch("poseidon.core.create_dashboard", side_effect=OSError("disk full")):
+            with patch("poseidon.core.create_dashboard", side_effect=failing_dashboard):
                 result = runner.run("1a", str(spec), "modelo")
 
         assert result == "# New spec"
         fatal = [e for e in _events(tmp_path) if e["event"] == "fatal_error"]
         assert len(fatal) == 1
         assert fatal[0]["error"] == "dashboard generation failed"
+        # Artifact is preserved
+        assert spec.is_file()
+        assert spec.read_text(encoding="utf-8") == "# New spec"
+        # Stdout unchanged after the dashboard failure
+        assert output.getvalue() == stdout_before[-1]
+        # Neither a partial target nor its atomic temporary file remains
+        dashboard_path = tmp_path / "docs" / "observability" / "grafana-dashboard.json"
+        assert not dashboard_path.exists()
+        assert not dashboard_path.with_suffix(".json.tmp").exists()
 
     def test_dashboard_failure_does_not_prevent_policy_evaluation(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -196,33 +269,33 @@ class TestPolicyConfigValidation:
 
     def test_non_mapping_rule_raises(self, tmp_path: Path) -> None:
         config = _write_config(tmp_path, raw="policies:\n  - notarule\n")
-        with pytest.raises(ConfigValidationError, match="0"):
+        with pytest.raises(ConfigValidationError, match=r"policies\[0\]"):
             ConfigManager(config).load()
 
     def test_missing_id_raises(self, tmp_path: Path) -> None:
         config = _write_config(tmp_path, {"policies": [{"when": "x == 1", "action": "allow"}]})
-        with pytest.raises(ConfigValidationError, match="id"):
+        with pytest.raises(ConfigValidationError, match=r"policies\[0\]\.id"):
             ConfigManager(config).load()
 
     def test_blank_id_raises(self, tmp_path: Path) -> None:
         config = _write_config(
             tmp_path, {"policies": [{"id": "", "when": "x == 1", "action": "allow"}]}
         )
-        with pytest.raises(ConfigValidationError, match="id"):
+        with pytest.raises(ConfigValidationError, match=r"policies\[0\]\.id"):
             ConfigManager(config).load()
 
     def test_non_string_id_raises(self, tmp_path: Path) -> None:
         config = _write_config(
             tmp_path, {"policies": [{"id": 123, "when": "x == 1", "action": "allow"}]}
         )
-        with pytest.raises(ConfigValidationError, match="id"):
+        with pytest.raises(ConfigValidationError, match=r"policies\[0\]\.id"):
             ConfigManager(config).load()
 
     def test_non_string_when_raises(self, tmp_path: Path) -> None:
         config = _write_config(
             tmp_path, {"policies": [{"id": "r1", "when": True, "action": "allow"}]}
         )
-        with pytest.raises(ConfigValidationError, match="when"):
+        with pytest.raises(ConfigValidationError, match=r"policies\[0\]\.when"):
             ConfigManager(config).load()
 
     def test_unknown_rule_key_raises(self, tmp_path: Path) -> None:
@@ -230,7 +303,7 @@ class TestPolicyConfigValidation:
             tmp_path,
             {"policies": [{"id": "r1", "when": "x == 1", "action": "allow", "extra": "bad"}]},
         )
-        with pytest.raises(ConfigValidationError, match="extra"):
+        with pytest.raises(ConfigValidationError, match=r"policies\[0\].*extra"):
             ConfigManager(config).load()
 
     def test_duplicate_id_raises(self, tmp_path: Path) -> None:
@@ -243,15 +316,46 @@ class TestPolicyConfigValidation:
                 ]
             },
         )
-        with pytest.raises(ConfigValidationError, match="r1"):
+        with pytest.raises(ConfigValidationError, match=r"policies\[1\].*duplicate id.*r1"):
             ConfigManager(config).load()
 
     def test_invalid_action_raises(self, tmp_path: Path) -> None:
         config = _write_config(
             tmp_path, {"policies": [{"id": "r1", "when": "x == 1", "action": "block"}]}
         )
-        with pytest.raises(ConfigValidationError, match="action"):
+        with pytest.raises(ConfigValidationError, match=r"policies\[0\]\.action"):
             ConfigManager(config).load()
+
+    def test_missing_when_raises(self, tmp_path: Path) -> None:
+        config = _write_config(tmp_path, {"policies": [{"id": "r1", "action": "allow"}]})
+        with pytest.raises(ConfigValidationError, match=r"policies\[0\]\.when"):
+            ConfigManager(config).load()
+
+    def test_blank_when_raises(self, tmp_path: Path) -> None:
+        config = _write_config(
+            tmp_path, {"policies": [{"id": "r1", "when": "  ", "action": "allow"}]}
+        )
+        with pytest.raises(ConfigValidationError, match=r"policies\[0\]\.when"):
+            ConfigManager(config).load()
+
+    def test_missing_action_raises(self, tmp_path: Path) -> None:
+        config = _write_config(tmp_path, {"policies": [{"id": "r1", "when": "x == 1"}]})
+        with pytest.raises(ConfigValidationError, match=r"policies\[0\]\.action"):
+            ConfigManager(config).load()
+
+    def test_blank_action_raises(self, tmp_path: Path) -> None:
+        config = _write_config(
+            tmp_path, {"policies": [{"id": "r1", "when": "x == 1", "action": ""}]}
+        )
+        with pytest.raises(ConfigValidationError, match=r"policies\[0\]\.action"):
+            ConfigManager(config).load()
+
+    def test_malformed_when_accepted(self, tmp_path: Path) -> None:
+        config = _write_config(
+            tmp_path, {"policies": [{"id": "r1", "when": "(((", "action": "allow"}]}
+        )
+        data = ConfigManager(config).load()
+        assert data["policies"][0]["when"] == "((("
 
 
 class TestPolicyEvaluation:
@@ -263,11 +367,26 @@ class TestPolicyEvaluation:
         spec = _phase_inputs(tmp_path, phase="1b")
         _write_config(tmp_path, {"version": "1.0.0", "policies": _matching_policy()})
         monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
+        captured_events: list[dict] = []
+        original_eval = utils.evaluate_policy
+
+        def capture_eval(event, config):
+            captured_events.append(event)
+            return original_eval(event, config)
+
+        monkeypatch.setattr("poseidon.core.evaluate_policy", capture_eval)
         runner = _runner(tmp_path, monkeypatch, StringIO())
 
         with patch("poseidon.core.litellm.completion", return_value=_response()):
             runner.run("1b", str(spec), "modelo")
 
+        # Exact evaluator input: 15 fields
+        assert len(captured_events) == 1
+        final_event = captured_events[0]
+        assert set(final_event) == _FINAL_EVENT_KEYS
+        assert final_event["event"] == "phase_end"
+
+        # Emitted decision has correct type and correlation equality
         decisions = _policy_events(tmp_path)
         assert len(decisions) == 1
         decision = decisions[0]
@@ -275,17 +394,8 @@ class TestPolicyEvaluation:
         assert decision["action"] == "allow"
         assert "evidence" in decision
         assert decision["event"] == "policy_decision"
-        for key in (
-            "run_id",
-            "phase_id",
-            "attempt",
-            "spec_hash",
-            "executor",
-            "model",
-            "policy_version",
-            "parent_span_id",
-        ):
-            assert key in decision
+        for key in _CORRELATION_KEYS:
+            assert decision[key] == final_event[key]
 
     def test_policy_decision_emitted_on_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -293,15 +403,55 @@ class TestPolicyEvaluation:
         spec = _phase_inputs(tmp_path, phase="1b")
         _write_config(tmp_path, {"version": "1.0.0", "policies": _matching_policy()})
         monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
+        captured_events: list[dict] = []
+        original_eval = utils.evaluate_policy
+
+        def capture_eval(event, config):
+            captured_events.append(event)
+            return original_eval(event, config)
+
+        monkeypatch.setattr("poseidon.core.evaluate_policy", capture_eval)
         runner = _runner(tmp_path, monkeypatch, StringIO())
 
         with patch("poseidon.core.litellm.completion", side_effect=RuntimeError("boom")):
             with pytest.raises(CompletionError):
                 runner.run("1b", str(spec), "modelo")
 
+        assert len(captured_events) == 1
+        final_event = captured_events[0]
+        assert set(final_event) == _FINAL_EVENT_KEYS
+        assert final_event["event"] == "error"
         decisions = _policy_events(tmp_path)
         assert len(decisions) == 1
-        assert decisions[0]["event"] == "policy_decision"
+        decision = decisions[0]
+        assert decision["event"] == "policy_decision"
+        for key in _CORRELATION_KEYS:
+            assert decision[key] == final_event[key]
+
+    def test_policy_decision_exported_to_otlp(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec = _phase_inputs(tmp_path, phase="1b")
+        _write_config(tmp_path, {"version": "1.0.0", "policies": _matching_policy()})
+        monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
+        monkeypatch.setenv("POSEIDON_OTLP_ENDPOINT", "http://collector:4318/v1/traces")
+        export = Mock(return_value=True)
+        monkeypatch.setattr(utils, "export_otlp_spans", export)
+        runner = _runner(tmp_path, monkeypatch, StringIO())
+
+        with patch("poseidon.core.litellm.completion", return_value=_response()):
+            runner.run("1b", str(spec), "modelo")
+
+        export.assert_called_once()
+        exported = [e for e in export.call_args.args[0] if e["event"] == "policy_decision"]
+        assert len(exported) == 1
+        decision = exported[0]
+        assert decision["rule_id"] == "allow-api"
+        assert decision["action"] == "allow"
+        assert decision["evidence"] == {"executor": "api"}
+        jsonl_decision = _policy_events(tmp_path)[0]
+        for key in _CORRELATION_KEYS:
+            assert decision[key] == jsonl_decision[key]
 
     def test_no_match_emits_nothing(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         spec = _phase_inputs(tmp_path, phase="1b")
@@ -405,6 +555,51 @@ class TestPolicyEvaluation:
         ]
         assert len(errors) == 1
 
+    def test_policy_failure_does_not_prevent_dashboard(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec = _phase_inputs(tmp_path)
+        _write_config(tmp_path, {"version": "1.0.0", "policies": _matching_policy()})
+        monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
+        dashboard = Mock(wraps=utils.create_dashboard)
+        monkeypatch.setattr("poseidon.core.create_dashboard", dashboard)
+        monkeypatch.setattr(
+            "poseidon.core.evaluate_policy", Mock(side_effect=RuntimeError("eval boom"))
+        )
+        runner = _runner(tmp_path, monkeypatch, StringIO())
+
+        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
+            result = runner.run("1a", str(spec), "modelo")
+
+        assert result == "# New spec"
+        dashboard.assert_called_once_with()
+        dashboard_path = tmp_path / "docs" / "observability" / "grafana-dashboard.json"
+        assert len(json.loads(dashboard_path.read_text(encoding="utf-8"))["panels"]) == 8
+
+    def test_config_failure_does_not_prevent_dashboard(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec = _phase_inputs(tmp_path)
+        _write_config(tmp_path, raw="invalid: [yaml\n")
+        monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
+        dashboard = Mock(wraps=utils.create_dashboard)
+        monkeypatch.setattr("poseidon.core.create_dashboard", dashboard)
+        runner = _runner(tmp_path, monkeypatch, StringIO())
+
+        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
+            result = runner.run("1a", str(spec), "modelo")
+
+        assert result == "# New spec"
+        dashboard.assert_called_once_with()
+        dashboard_path = tmp_path / "docs" / "observability" / "grafana-dashboard.json"
+        assert dashboard_path.is_file()
+        errors = [
+            e
+            for e in _events(tmp_path)
+            if e["event"] == "error" and "policy config load failed" in e.get("error", "")
+        ]
+        assert len(errors) == 1
+
     def test_config_load_error_does_not_change_result(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -434,17 +629,31 @@ class TestFinalEventFields:
         spec = _phase_inputs(tmp_path, phase="1b")
         _write_config(tmp_path, {"version": "1.0.0", "policies": _matching_policy()})
         monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
+        captured_events: list[dict] = []
+        original_eval = utils.evaluate_policy
+
+        def capture_eval(event, config):
+            captured_events.append(event)
+            return original_eval(event, config)
+
+        monkeypatch.setattr("poseidon.core.evaluate_policy", capture_eval)
         runner = _runner(tmp_path, monkeypatch, StringIO())
 
         with patch("poseidon.core.litellm.completion", return_value=_response()):
             runner.run("1b", str(spec), "modelo")
 
+        assert len(captured_events) == 1
+        final_event = captured_events[0]
+        assert set(final_event) == _FINAL_EVENT_KEYS
+        assert final_event["message_count"] >= 1
+        assert final_event["response_length"] == len(_REPORT)
+        assert final_event["error"] is None
+        assert final_event["error_type"] is None
+        assert final_event["status"] == "success"
+        assert final_event["event"] == "phase_end"
         decision = _policy_events(tmp_path)[0]
-        assert decision["message_count"] >= 1
-        assert decision["response_length"] == len(_REPORT)
-        assert decision["error"] is None
-        assert decision["error_type"] is None
-        assert decision["status"] == "success"
+        for key in _FINAL_EVENT_KEYS - {"event"}:
+            assert decision[key] == final_event[key]
 
     def test_final_event_error_fields(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -452,15 +661,56 @@ class TestFinalEventFields:
         spec = _phase_inputs(tmp_path, phase="1b")
         _write_config(tmp_path, {"version": "1.0.0", "policies": _matching_policy()})
         monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
+        captured_events: list[dict] = []
+        original_eval = utils.evaluate_policy
+
+        def capture_eval(event, config):
+            captured_events.append(event)
+            return original_eval(event, config)
+
+        monkeypatch.setattr("poseidon.core.evaluate_policy", capture_eval)
         runner = _runner(tmp_path, monkeypatch, StringIO())
 
         with patch("poseidon.core.litellm.completion", side_effect=RuntimeError("boom")):
             with pytest.raises(CompletionError):
                 runner.run("1b", str(spec), "modelo")
 
+        assert len(captured_events) == 1
+        final_event = captured_events[0]
+        assert set(final_event) == _FINAL_EVENT_KEYS
+        assert final_event["message_count"] >= 1
+        assert final_event["response_length"] == 0
+        assert "boom" in final_event["error"]
+        assert final_event["error_type"] == "CompletionError"
+        assert final_event["status"] == "error"
+        assert final_event["event"] == "error"
         decision = _policy_events(tmp_path)[0]
-        assert decision["message_count"] >= 1
-        assert decision["response_length"] == 0
-        assert "boom" in decision["error"]
-        assert decision["error_type"] == "CompletionError"
-        assert decision["status"] == "error"
+        for key in _FINAL_EVENT_KEYS - {"event"}:
+            assert decision[key] == final_event[key]
+
+    def test_final_event_zero_defaults_before_llm(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec = _phase_inputs(tmp_path, phase="1b", create_spec=False)
+        _write_config(tmp_path, {"version": "1.0.0", "policies": _matching_policy()})
+        captured_events: list[dict] = []
+        original_eval = utils.evaluate_policy
+
+        def capture_eval(event, config):
+            captured_events.append(event)
+            return original_eval(event, config)
+
+        monkeypatch.setattr("poseidon.core.evaluate_policy", capture_eval)
+        runner = _runner(tmp_path, monkeypatch, StringIO())
+
+        with pytest.raises(InputValidationError):
+            runner.run("1b", str(spec), "modelo")
+
+        assert len(captured_events) == 1
+        final_event = captured_events[0]
+        assert set(final_event) == _FINAL_EVENT_KEYS
+        assert final_event["message_count"] == 0
+        assert final_event["response_length"] == 0
+        assert final_event["error_type"] == "InputValidationError"
+        assert final_event["status"] == "error"
+        assert final_event["event"] == "error"

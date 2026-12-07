@@ -159,9 +159,10 @@ class PhaseRunner:
         if cancel_event is not None and cancel_event.is_set():
             raise InputValidationError("Execution cancelled before start.")
 
-        set_run_context(
-            **self._build_run_context(phase, spec_path, model_name, executor, resume_session)
+        run_context = self._build_run_context(
+            phase, spec_path, model_name, executor, resume_session
         )
+        set_run_context(**run_context)
         self._last_message_count = 0
         self._last_response_length = 0
         outcome: dict[str, Any] = {"status": "error", "error": None, "error_type": None}
@@ -186,7 +187,7 @@ class PhaseRunner:
         finally:
             outcome["message_count"] = self._last_message_count
             outcome["response_length"] = self._last_response_length
-            self._evaluate_run_policies(phase, executor, model_name, outcome)
+            self._evaluate_run_policies(phase, outcome, run_context)
             try:
                 flush_otlp_events()
             finally:
@@ -195,9 +196,8 @@ class PhaseRunner:
     def _evaluate_run_policies(
         self,
         phase: str,
-        executor: str,
-        model_name: str | None,
         outcome: dict[str, Any],
+        run_context: dict[str, Any],
     ) -> None:
         """Evaluate YAML policies against the run's final event (US-003)."""
         try:
@@ -215,9 +215,8 @@ class PhaseRunner:
             return
 
         final_event = {
+            **run_context,
             "phase": phase,
-            "executor": executor,
-            "model": model_name or "",
             "message_count": outcome["message_count"],
             "response_length": outcome["response_length"],
             "error": outcome["error"],
