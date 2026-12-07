@@ -9,9 +9,9 @@ us_id: US-002
 spec_version: 0.1.0
 created_by: 01-sdd-spec-writer
 created_at: 2025-12-04
-status: implemented
+status: certified
 goldfish_audit: specs/US-002-observability-otlp.audit.3.md
-drift_report: specs/US-002-observability-otlp.drift.3.md
+drift_report: specs/US-002-observability-otlp.drift.4.md
 ---
 
 # SPEC: US-002 — OTLP Export and Run Correlation
