@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -41,3 +42,50 @@ def test_extract_content_rejects_empty_content_and_reasoning() -> None:
 def test_extract_content_rejects_unexpected_response_shape() -> None:
     with pytest.raises(CompletionError, match="Unexpected response format"):
         ExecutionEngine._extract_content(SimpleNamespace(choices=[]))
+
+
+def test_execute_api_captures_usage_and_cost() -> None:
+    response = _response("final")
+    response.usage = SimpleNamespace(prompt_tokens=11, completion_tokens=7)
+    response._hidden_params = {"response_cost": 0.025}
+    engine = ExecutionEngine()
+
+    with patch("poseidon.execution_engine.litellm.completion", return_value=response):
+        assert engine.execute([{"role": "user", "content": "hi"}], "api", "model") == "final"
+
+    assert engine.last_usage == {
+        "prompt_tokens": 11,
+        "completion_tokens": 7,
+        "cost_usd": 0.025,
+    }
+
+
+def test_execute_resets_usage_between_calls() -> None:
+    with_usage = _response("first")
+    with_usage.usage = {"prompt_tokens": 3, "completion_tokens": 2}
+    without_usage = _response("second")
+    engine = ExecutionEngine()
+
+    with patch(
+        "poseidon.execution_engine.litellm.completion",
+        side_effect=[with_usage, without_usage],
+    ):
+        engine.execute([{"role": "user", "content": "hi"}], "api", "model")
+        assert engine.last_usage == {"prompt_tokens": 3, "completion_tokens": 2}
+        engine.execute([{"role": "user", "content": "hi"}], "api", "model")
+
+    assert engine.last_usage is None
+
+
+def test_execute_api_retains_usage_when_content_is_invalid() -> None:
+    response = _response("")
+    response.usage = {"prompt_tokens": 2, "completion_tokens": 1}
+    engine = ExecutionEngine()
+
+    with (
+        patch("poseidon.execution_engine.litellm.completion", return_value=response),
+        pytest.raises(CompletionError, match="Empty response"),
+    ):
+        engine.execute([{"role": "user", "content": "hi"}], "api", "model")
+
+    assert engine.last_usage == {"prompt_tokens": 2, "completion_tokens": 1}

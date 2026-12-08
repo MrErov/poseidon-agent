@@ -11,6 +11,19 @@ import time
 from pathlib import Path
 from typing import Any
 
+from poseidon.metrics import (
+    COST_USD,
+    FIRST_ATTEMPT_RUNS,
+    FIRST_ATTEMPT_SUCCESSES,
+    HUMAN_OVERRIDES,
+    ILLEGAL_TRANSITIONS,
+    INVALID_ARTIFACTS,
+    PHASE_DURATION,
+    PROVIDER_FATAL_ERRORS,
+    RETRIES_RESUMES,
+    TOKENS,
+)
+
 
 def get_working_dir() -> Path:
     """Return the actual workspace directory, handling PyInstaller frozen state.
@@ -626,54 +639,99 @@ def create_dashboard(output_path: Path | None = None) -> Path:
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
+    # The OTel collector adds ``_total`` to counters and ``_seconds_bucket`` to
+    # the duration histogram. Poseidon is a CLI: each run exports a fresh
+    # snapshot, so panels query the latest exported values, not a long-lived
+    # process counter. ``or vector(0)`` keeps empty panels at zero.
+    def counter(name: str) -> str:
+        return f"sum({name}_total) or vector(0)"
+
+    duration_query = (
+        "histogram_quantile(0.95, sum by (le, phase_id) "
+        f"({PHASE_DURATION}_seconds_bucket))"
+    )
+    success_query = (
+        f"(sum({FIRST_ATTEMPT_SUCCESSES}_total) / "
+        f"clamp_min(sum({FIRST_ATTEMPT_RUNS}_total), 1e-9)) or vector(0)"
+    )
+    datasource = {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
     panels = [
         {
             "id": "phase_duration",
             "title": "Phase Duration",
             "type": "graph",
-            "targets": [{"expr": "poseidon_phase_duration_seconds"}],
+            "datasource": datasource,
+            "targets": [
+                {
+                    "expr": duration_query,
+                    "legendFormat": "p95 {{phase_id}}",
+                    "refId": "A",
+                }
+            ],
         },
         {
             "id": "first_attempt_success",
             "title": "First Attempt Success Rate",
             "type": "stat",
-            "targets": [{"expr": "poseidon_first_attempt_success_rate"}],
+            "datasource": datasource,
+            "targets": [
+                {"expr": success_query, "legendFormat": "success", "refId": "A"}
+            ],
         },
         {
             "id": "retries_resumes",
             "title": "Retries & Resumes",
             "type": "graph",
-            "targets": [{"expr": "poseidon_retries_resumes_total"}],
+            "datasource": datasource,
+            "targets": [
+                {
+                    "expr": f"sum by (phase_id) ({RETRIES_RESUMES}_total) or vector(0)",
+                    "legendFormat": "{{phase_id}}",
+                    "refId": "A",
+                }
+            ],
         },
         {
             "id": "illegal_transitions_blocked",
             "title": "Illegal Transitions Blocked",
             "type": "stat",
-            "targets": [{"expr": "poseidon_illegal_transitions_blocked_total"}],
+            "datasource": datasource,
+            "targets": [{"expr": counter(ILLEGAL_TRANSITIONS), "refId": "A"}],
         },
         {
             "id": "invalid_artifacts_rejected",
             "title": "Invalid Artifacts Rejected",
             "type": "stat",
-            "targets": [{"expr": "poseidon_invalid_artifacts_rejected_total"}],
+            "datasource": datasource,
+            "targets": [{"expr": counter(INVALID_ARTIFACTS), "refId": "A"}],
         },
         {
             "id": "provider_fatal_errors",
             "title": "Provider Fatal Errors & Detection Time",
             "type": "graph",
-            "targets": [{"expr": "poseidon_provider_fatal_errors_total"}],
+            "datasource": datasource,
+            "targets": [{"expr": counter(PROVIDER_FATAL_ERRORS), "refId": "A"}],
         },
         {
             "id": "human_overrides",
             "title": "Human Overrides",
             "type": "stat",
-            "targets": [{"expr": "poseidon_human_overrides_total"}],
+            "datasource": datasource,
+            "targets": [{"expr": counter(HUMAN_OVERRIDES), "refId": "A"}],
         },
         {
             "id": "tokens_cost",
             "title": "Tokens & Cost",
             "type": "graph",
-            "targets": [{"expr": "poseidon_tokens_cost_total"}],
+            "datasource": datasource,
+            "targets": [
+                {
+                    "expr": f"sum by (kind) ({TOKENS}_total) or vector(0)",
+                    "legendFormat": "{{kind}} tokens",
+                    "refId": "A",
+                },
+                {"expr": counter(COST_USD), "legendFormat": "cost USD", "refId": "B"},
+            ],
         },
     ]
 
@@ -681,9 +739,21 @@ def create_dashboard(output_path: Path | None = None) -> Path:
         "title": "Poseidon Observability",
         "uid": "poseidon-observability",
         "timezone": "utc",
+        "__inputs": [
+            {
+                "name": "DS_PROMETHEUS",
+                "label": "Prometheus",
+                "type": "datasource",
+                "pluginId": "prometheus",
+                "pluginName": "Prometheus",
+            }
+        ],
         "panels": panels,
         "schemaVersion": 16,
         "version": 1,
+        "editable": True,
+        "time": {"from": "now-6h", "to": "now"},
+        "refresh": "30s",
     }
 
     # Atomic write: temp file + os.replace

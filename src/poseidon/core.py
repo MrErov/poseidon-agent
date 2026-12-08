@@ -29,6 +29,7 @@ from poseidon.exceptions import (
 from poseidon.execution_engine import ExecutionEngine
 from poseidon.herdr_delegator import HerdrDelegator
 from poseidon.hygiene import apply_moves, plan_retention
+from poseidon.metrics import build_run_metrics, export_otlp_metrics
 from poseidon.model_router import DEFAULT_MODEL_ROUTING, ModelRouter, ModelRouting
 from poseidon.prompt_builder import PromptBuilder
 from poseidon.spec_state_machine import SpecStateMachine
@@ -162,9 +163,11 @@ class PhaseRunner:
         run_context = self._build_run_context(
             phase, spec_path, model_name, executor, resume_session
         )
+        run_started = time.monotonic()
         set_run_context(**run_context)
         self._last_message_count = 0
         self._last_response_length = 0
+        self._human_override_reason: str | None = None
         outcome: dict[str, Any] = {"status": "error", "error": None, "error_type": None}
         try:
             result = self._run_phase(
@@ -188,6 +191,24 @@ class PhaseRunner:
             outcome["message_count"] = self._last_message_count
             outcome["response_length"] = self._last_response_length
             self._evaluate_run_policies(phase, outcome, run_context)
+            try:
+                # Metrics have their own best-effort budget and never prevent the
+                # certified trace flush or context cleanup from running.
+                run_metrics = build_run_metrics(
+                    outcome,
+                    run_context,
+                    usage=getattr(self.execution_engine, "last_usage", None),
+                    duration_seconds=time.monotonic() - run_started,
+                    human_override_reason=self._human_override_reason,
+                )
+                export_otlp_metrics(run_metrics)
+            except Exception as exc:
+                log_event(
+                    "error",
+                    error=f"OTLP metrics export failed: {exc}",
+                    error_type=type(exc).__name__,
+                    phase=phase,
+                )
             try:
                 flush_otlp_events()
             finally:
@@ -711,12 +732,16 @@ class PhaseRunner:
         return specs_dir / f"{spec_name}.drift.{drift_number}.md"
 
     def _check_audit_limit(self, spec_file: Path | None, force: bool) -> None:
-        if force or spec_file is None:
+        if spec_file is None:
             return
         spec_name = self._spec_name(spec_file, None)
         if spec_name is None:
             return
         if self._audit_round_count(spec_name) >= MAX_AUDIT_ROUNDS:
+            if force:
+                # Count only an actual bypass, not every forced Goldfish run.
+                self._human_override_reason = "audit_limit"
+                return
             raise InputValidationError(
                 f"Goldfish audit limit reached ({MAX_AUDIT_ROUNDS} rounds for "
                 f"{spec_name}). Review the spec or rerun with --force after a "

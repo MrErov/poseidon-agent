@@ -9,6 +9,7 @@ from poseidon._litellm import litellm
 from poseidon.delegator import DelegationError, LocalCLIDelegator
 from poseidon.exceptions import CompletionError, InputValidationError
 from poseidon.herdr_delegator import HerdrDelegator
+from poseidon.metrics import extract_usage
 from poseidon.prompt_builder import PromptBuilder
 
 _LOCAL_EXECUTORS = {"claude-code", "codex", "opencode"}
@@ -41,6 +42,9 @@ class ExecutionEngine:
         self.console = console
         self.delegator = delegator or LocalCLIDelegator()
         self.herdr_delegator = herdr_delegator or HerdrDelegator()
+        # Best-effort LiteLLM usage for the current call (US-005). Local
+        # executors leave this as ``None``; it is reset on every execute().
+        self.last_usage: dict[str, Any] | None = None
 
     def execute(
         self,
@@ -57,6 +61,7 @@ class ExecutionEngine:
         Args:
             cancel_event: Optional threading.Event to signal cooperative cancellation.
         """
+        self.last_usage = None
         executor = executor.strip().lower()
         if executor != "api" and executor not in _LOCAL_EXECUTORS | {"herdr"}:
             raise InputValidationError(f"Unsupported executor: '{executor}'.")
@@ -101,6 +106,12 @@ class ExecutionEngine:
             raise CompletionError(
                 f"Could not run with model '{model_name}': {exc}"
             ) from exc
+        try:
+            # Capture usage before content validation: a malformed/empty response
+            # can still carry billable token usage. Extraction is best-effort.
+            self.last_usage = extract_usage(response)
+        except Exception:
+            self.last_usage = None
         return self._extract_content(response)
 
     def _execute_delegator(
