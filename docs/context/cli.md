@@ -11,11 +11,12 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - Provide interactive wizard for phase/spec/role selection
 - Manage MCP server registry across agents (opencode, codex, claude)
 - Run environment health checks (`doctor`) and archive local residue (`clean`)
+- **US-006 (certified): enriched read-only status** — `status.py` collects recorded spec status, current+archived audit counts, safely confined drift verdicts and observability flags; no writes, network, model/core/OTel imports or endpoint disclosure
 
 ## Public interface
 - `poseidon` — Typer app entry point (`src/poseidon/main.py:app`)
 - `poseidon run` — Execute a phase (core user-facing command); `--force` allows another Goldfish round after the 3-round limit
-- `poseidon status` — Show phases, spec statuses, default role
+- `poseidon status` — Show phases, default role, spec `status · audits=N/3 · drift=verdict`, and `jsonl/traces/metrics` flags without endpoint values (US-006)
 - `poseidon demo` — Offline walkthrough ending with blocked gate
 - `poseidon tui` — Launch Textual interactive interface
 - `poseidon doctor` — Environment health check; `--strict` fails on local hygiene residue
@@ -47,6 +48,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `_wizard_defaults`, `_prompt_executor`, `_bind_roles_to_executor` are internal helpers not tested in isolation
 - Herdr resume path (`--resume`) only works for `herdr` and `api` executors
 - `config.yaml` path resolution uses `get_working_dir()` which behaves differently in PyInstaller frozen mode
+- `status.py` reads recorded metadata only: drift report paths are confined to the resolved workspace before reading (`invalid-path` on absolute/traversal/symlink escapes); it never imports `poseidon.core`, `litellm` or OpenTelemetry
 
 ## Last updated
-2026-12-06 (skill 0.1.0)
+2026-12-08 (skill 0.1.0)

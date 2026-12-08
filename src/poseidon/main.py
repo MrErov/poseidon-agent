@@ -28,7 +28,7 @@ from poseidon.mcp_manager import (
     list_all_mcps,
     sync_mcp,
 )
-from poseidon.spec_state_machine import SpecStateMachine
+from poseidon.status import collect_spec_info, observability_status
 from poseidon.utils import get_working_dir
 from poseidon.version import get_version
 from poseidon.workspace import WorkspaceConfig, WorkspaceManager
@@ -912,6 +912,14 @@ def status_command() -> None:
     table.add_column("Detail")
 
     table.add_row("Default role", default_role, "used when --role is omitted")
+    observability = observability_status(os.environ)
+    table.add_row(
+        "Observability",
+        "environment",
+        f"jsonl={'on' if observability.jsonl else 'off'} "
+        f"traces={'on' if observability.traces else 'off'} "
+        f"metrics={'on' if observability.metrics else 'off'}",
+    )
 
     skills_dir = get_working_dir() / ".meta-skills"
     for phase_id, label, skill_file in _PHASES:
@@ -925,13 +933,13 @@ def status_command() -> None:
     specs = _discover_specs()
     if not specs:
         table.add_row("Spec", "—", "no specs found")
-    state_machine = SpecStateMachine()
+    root = get_working_dir().resolve()
     for spec_path in specs:
-        try:
-            spec_status = state_machine.read_status(spec_path).value
-        except (PoseidonError, OSError):
-            spec_status = "unknown"
-        table.add_row("Spec", _display_path(spec_path), spec_status)
+        info = collect_spec_info(spec_path, root)
+        detail = (
+            f"{info.status} · audits={info.audit_rounds}/3 · drift={info.drift}"
+        )
+        table.add_row("Spec", info.path, detail)
 
     Console().print(table)
 
