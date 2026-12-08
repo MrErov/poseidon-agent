@@ -1,10 +1,20 @@
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-08
+
 ### Added
-- **OTLP install extra**: `pip install "poseidon-agent[otlp]"` installs the OpenTelemetry SDK and HTTP exporter. The `dev` extra now includes them so OTLP tests exercise the real exporter instead of silently taking the unavailable-dependency branch on CI.
+- **Real run metrics (US-005)**: the optional `POSEIDON_OTLP_METRICS_ENDPOINT` exports one result-aware snapshot per phase with duration, outcome, retry/resume, audit-override, LiteLLM token and cost metrics. The metrics SDK is imported lazily, export has an independent monotonic 5-second budget, and failures never change the phase result or trace flush.
+- **Live Prometheus dashboard**: the eight certified panels now query the emitted OTLP/Prometheus series through a `DS_PROMETHEUS` input while preserving their US-001 IDs and titles. The generated dashboard is checked in at `docs/observability/grafana-dashboard.json`.
+- **Local observability stack**: `examples/observability/` provides a pinned Collector/Prometheus/Grafana Compose environment, provisioning and manual verification instructions.
+- **OTLP install extra**: `pip install "poseidon-agent[otlp]"` installs the OpenTelemetry SDK and HTTP exporters. The `dev` extra includes them so OTLP tests exercise the real exporter instead of silently taking the unavailable-dependency branch on CI.
+
+### Changed
+- **Tests and verification**: expanded metrics builder/exporter, lifecycle, local-executor, invalid-usage, dashboard and failure-isolation coverage. Suite total: 554 collected (545 passed, 9 skipped on Windows). A real PhaseRunner → Collector → Prometheus → Grafana smoke test verified all eight panel queries and dashboard import.
 
 ### Fixed
 - **Cross-platform CI**: the timeout test now stubs POSIX process groups, and workspace export classifies unowned symlinks before collision checks. This matches US-004 AC-3 on Linux: unowned symlinks are reported as `unowned` and still abort under `--force`, while owned symlink destinations remain `collision` errors.
+- **Metrics export integrity**: one-shot collection observes `MetricExportResult`, enforces a shared deadline, guarantees provider/exporter cleanup and logs one Poseidon error on failure. Duration includes run-context setup; forced runs below the audit limit are not counted as overrides.
+- **Collector image availability**: the example pins the published `otel/opentelemetry-collector-contrib:0.115.1` image instead of the unavailable `0.115.0` tag.
 
 ## [4.3.0] - 2026-12-07
 

@@ -15,7 +15,7 @@
       <img alt="License" src="https://img.shields.io/badge/license-MIT-green.svg" />
     </a>
     <a href="https://github.com/MrErov/poseidon-agent/tree/main/tests">
-      <img alt="Tests" src="https://img.shields.io/badge/tests-494%20passing-brightgreen.svg" />
+      <img alt="Tests" src="https://img.shields.io/badge/tests-545%20passing-brightgreen.svg" />
     </a>
     <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg" />
     <a href="https://github.com/MrErov/poseidon-agent/stargazers">
@@ -496,11 +496,11 @@ This repository ships a working `.meta-skills/` directory, so a fresh clone can 
 
 ## Changelog Highlights
 
+- **v4.4.0 — Real observability metrics:** one-shot OTLP run metrics, live Prometheus panels, LiteLLM tokens/cost, and a verified local Grafana stack.
 - **v4.3.0 — End-to-end observability:** correlated OTLP export, automatic Grafana dashboards, and auditable YAML policy decisions.
 - **v4.2.0 — Workspace & observability:** opt-in ICM/Obsidian mirror, correlated JSONL logs, and hygiene tooling for audits and scratch files.
 - **v4.1.3 — Integrity:** MIT license, unambiguous Unix binary names, and a repaired CI/docs pipeline.
 - **v4.1.2 — Releases:** the Windows installer fails loudly and every asset is verified before upload.
-- **v4.1.1 — Plug & Play:** `config init`, `models list`, and out-of-the-box phase routing.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history, including the 3.x line.
 

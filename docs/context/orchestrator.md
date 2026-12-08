@@ -14,6 +14,7 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - Emit structured JSONL events via `utils.log_event`
 - **US-003 (certified): dashboard hook and policy evaluation** — after a successful phase 1a artifact save, `create_dashboard()` is called once (best-effort; failure emits `fatal_error` and never changes the phase result); at run end, `_evaluate_run_policies()` builds the 15-field final event and calls `evaluate_policy()` once before the OTLP flush, emitting `policy_decision` events with correlation fields.
 - **US-002 (certified): run correlation and OTLP flush** — `run()` computes the six correlation fields plus resolved executor/model, sets a thread-local context before `phase_start`, and flushes the run's buffered events in `finally`; `log_event` merges that context into every event, and export failures never change the phase result
+- **US-005 (certified): real run metrics** — monotonic duration starts before run-context construction; terminal order is policy evaluation → pure metrics build/one-shot export → trace flush → context cleanup, with independent 5-second budgets. `human_override_reason="audit_limit"` is set only for an actual `--force` bypass of the Goldfish round limit, never for every forced run.
 - **US-004 (certified): auto-export hook** — after `_update_spec_metadata` completes for phase kinds `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`, if `workspace.auto: true` and `workspace.export != none`, run `workspace export` (not `check`); reads final frontmatter values after `_update_spec_metadata` so manifest `goldfish_audit`/`drift_report` reflect post-transition state; failure emits `log_event("error", error="workspace export failed", error_type="workspace_export", phase=<phase>)` and does not affect phase result or artifact
 
 ## Public interface
@@ -48,4 +49,4 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - **US-004 auto-export hook (certified):** adds a new integration point after `_update_spec_metadata`; requires `workspace` config from `ConfigManager`; auto-export runs `export` only (not `check`) and reads spec frontmatter after metadata transition so manifest reflects final `goldfish_audit`/`drift_report`; failure is logged via `log_event` but does not change phase outcome
 
 ## Last updated
-2026-12-07 (skill 0.1.0)
+2026-12-08 (skill 0.1.0)

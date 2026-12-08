@@ -20,11 +20,12 @@
 - Local CLIs (Claude Code, Codex, OpenCode) — Local subscription executors — PATH or `POSEIDON_*_BIN` env vars
 - Graphify MCP — Optional code graph context for spec/goldfish phases — `GRAPHIFY_MCP_URL` env var
 - Kubernetes — Consumes `/health` endpoint (fixture in `examples/health_api/`)
+- OpenTelemetry Collector / Prometheus / Grafana — Optional OTLP metrics pipeline and dashboard (US-005), configured by `POSEIDON_OTLP_METRICS_ENDPOINT`; local example in `examples/observability/`
 
 ## Data stores
 - File system (specs/, .poseidon/, config.yaml) — All contexts
 - `.poseidon/logs/poseidon.log.jsonl` — Structured JSONL logging (utils.py) — POSEIDON_LOG_JSON=1
-- `docs/observability/grafana-dashboard.json` — Static dashboard artifact (US-003)
+- `docs/observability/grafana-dashboard.json` — Static Prometheus dashboard artifact (US-003 hook; US-005 live queries)
 - ICM/Obsidian workspace root from `config.yaml workspace.root` — Exported mirror and manifest (US-004)
 - `.poseidon/sessions/` — API session resume files (core.py)
 - `.poseidon/tmp/` — Herdr prompt files (herdr_delegator.py)

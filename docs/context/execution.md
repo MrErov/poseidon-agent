@@ -4,7 +4,7 @@
 ExecutionEngine and delegators run inference through LiteLLM API or delegate to local CLIs (Claude Code, Codex, OpenCode) and persistent Herdr terminals, with timeout, cancellation, and artifact capture.
 
 ## Responsibilities
-- **ExecutionEngine** (`execution_engine.py`): Routes to API (`_execute_api`) or delegators (`_execute_delegator`); extracts content from LiteLLM response
+- **ExecutionEngine** (`execution_engine.py`): Routes to API (`_execute_api`) or delegators (`_execute_delegator`); extracts content from LiteLLM response; US-005 resets and captures best-effort `last_usage` (prompt/completion tokens and cost) immediately after API completion, before content validation; local executors leave it `None`
 - **LocalCLIDelegator** (`delegator.py`): Spawns CLI subprocesses without shell; kills process tree on timeout; captures stdout/stderr; adopts CLI-written artifacts
 - **HerdrDelegator** (`herdr_delegator.py`): Manages persistent JSON-RPC connection to `hc connect`; runs agents in persistent, headless, or headless-in-terminal modes; reuses live terminals; detects fatal provider errors; supports resume
 
@@ -38,4 +38,4 @@ ExecutionEngine and delegators run inference through LiteLLM API or delegate to 
 - Execution emits JSONL events through `utils.log_event`; the orchestrator adds run correlation and exports buffered OTLP spans when `POSEIDON_OTLP_ENDPOINT` is set
 
 ## Last updated
-2026-12-07 (skill 0.1.0)
+2026-12-08 (skill 0.1.0)

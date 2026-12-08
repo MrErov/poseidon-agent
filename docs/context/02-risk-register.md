@@ -12,6 +12,7 @@
 | R8 | artifacts | Artifact validation trusts file mtime with 2-second tolerance | `was_written_since` uses `_MTIME_TOLERANCE_SECONDS = 2.0`; clock skew possible | low |
 | R9 | herdr_delegator | Complex terminal lifecycle (persistent, headless, headless_in_terminal) | 947 lines with multiple execution modes; state spread across instance vars | high |
 | R10 | shared_kernel | OTLP export remains opt-in and independent from JSONL | The run-scoped buffer flushes only with `POSEIDON_OTLP_ENDPOINT`; OpenTelemetry is imported lazily and export is bounded to 5 s with one retry | low |
+| R11 | shared_kernel | Metrics export must stay best-effort, bounded and independent from traces | US-005 uses a lazy metrics-only import, one direct result-aware export, a shared monotonic 5 s deadline, bounded labels and guaranteed cleanup; failures emit one `error` without changing phase results or trace flush | low |
 
 ## Uncovered zones
 - `src/poseidon/tui.py` — Textual TUI (16k lines, not analyzed in detail)
