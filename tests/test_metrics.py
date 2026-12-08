@@ -260,6 +260,56 @@ class TestExport:
             cost_usd=None,
         )
 
+    def _fake_modules(self, export_impl):
+        collected = object()
+        exporters = []
+        providers = []
+
+        class FakeExporter:
+            def __init__(self, endpoint, timeout):
+                self.endpoint = endpoint
+                self.timeout = timeout
+                self.exports = []
+                self.shutdown_called = False
+                exporters.append(self)
+
+            def export(self, metrics_data, timeout_millis):
+                self.exports.append((metrics_data, timeout_millis))
+                return export_impl(self, metrics_data, timeout_millis)
+
+            def shutdown(self, timeout_millis):
+                self.shutdown_called = True
+
+        class FakeReader:
+            def get_metrics_data(self):
+                return collected
+
+        class FakeProvider:
+            def __init__(self, resource=None, metric_readers=None):
+                self.shutdown_called = False
+                providers.append(self)
+
+            def get_meter(self, name):
+                return object()
+
+            def shutdown(self, timeout_millis):
+                self.shutdown_called = True
+
+        modules = {
+            "OTLPMetricExporter": FakeExporter,
+            "InMemoryMetricReader": FakeReader,
+            "MeterProvider": FakeProvider,
+            "MetricExportResult": SimpleNamespace(SUCCESS="success", FAILURE="failure"),
+            "Resource": SimpleNamespace(create=lambda attributes: attributes),
+            "SERVICE_NAME": "service.name",
+        }
+        return modules, exporters, providers, collected
+
+    def _enable(self, monkeypatch):
+        monkeypatch.setenv(
+            "POSEIDON_OTLP_METRICS_ENDPOINT", "http://collector:4318/v1/metrics"
+        )
+
     def test_disabled_does_not_import_or_export(self, monkeypatch):
         monkeypatch.delenv("POSEIDON_OTLP_METRICS_ENDPOINT", raising=False)
         spy = Mock()
@@ -269,9 +319,7 @@ class TestExport:
         spy.assert_not_called()
 
     def test_missing_exporter_returns_false(self, monkeypatch):
-        monkeypatch.setenv(
-            "POSEIDON_OTLP_METRICS_ENDPOINT", "http://collector:4318/v1/metrics"
-        )
+        self._enable(monkeypatch)
         monkeypatch.setattr(metrics, "_try_import_otel_metrics", lambda: (False, {}))
         logged = Mock()
         monkeypatch.setattr("poseidon.utils.log_event", logged)
@@ -280,81 +328,94 @@ class TestExport:
         assert logged.call_count == 1
         assert logged.call_args.args[0] == "error"
 
-    def test_successful_export_shuts_provider_down(self, monkeypatch):
-        monkeypatch.setenv(
-            "POSEIDON_OTLP_METRICS_ENDPOINT", "http://collector:4318/v1/metrics"
+    def test_import_probe_failure_is_swallowed(self, monkeypatch):
+        self._enable(monkeypatch)
+        monkeypatch.setattr(
+            metrics,
+            "_try_import_otel_metrics",
+            Mock(side_effect=RuntimeError("broken installation")),
         )
-        instances = []
+        logged = Mock()
+        monkeypatch.setattr("poseidon.utils.log_event", logged)
 
-        class FakeExporter:
-            def __init__(self, endpoint, timeout):
-                self.endpoint = endpoint
-                self.timeout = timeout
+        assert metrics.export_otlp_metrics(self._empty_metrics()) is False
+        logged.assert_called_once()
 
-        class FakeReader:
-            def __init__(self, exporter, export_interval_millis, export_timeout_millis):
-                self.exporter = exporter
-
-        class FakeProvider:
-            def __init__(self, resource=None, metric_readers=None):
-                self.shutdown_called = False
-                instances.append(self)
-
-            def get_meter(self, name):
-                return object()
-
-            def shutdown(self, timeout_millis):
-                self.shutdown_called = True
-
-        class FakeResource:
-            @staticmethod
-            def create(attributes):
-                return attributes
-
-        modules = {
-            "OTLPMetricExporter": FakeExporter,
-            "PeriodicExportingMetricReader": FakeReader,
-            "MeterProvider": FakeProvider,
-            "Resource": FakeResource,
-            "SERVICE_NAME": "service.name",
-        }
+    def test_successful_export_observes_result_and_cleans_up(self, monkeypatch):
+        self._enable(monkeypatch)
+        modules, exporters, providers, collected = self._fake_modules(
+            lambda exporter, data, timeout: "success"
+        )
         monkeypatch.setattr(metrics, "_try_import_otel_metrics", lambda: (True, modules))
         recorded = Mock()
         monkeypatch.setattr(metrics, "record_run_metrics", recorded)
 
         assert metrics.export_otlp_metrics(self._empty_metrics()) is True
         assert recorded.call_count == 1
-        assert instances[0].shutdown_called is True
+        assert len(exporters) == 1
+        assert exporters[0].endpoint == "http://collector:4318/v1/metrics"
+        assert 0 < exporters[0].timeout <= 5.0
+        assert len(exporters[0].exports) == 1
+        assert exporters[0].exports[0][0] is collected
+        assert 0 < exporters[0].exports[0][1] <= 5000
+        assert exporters[0].shutdown_called is True
+        assert providers[0].shutdown_called is True
 
-    def test_export_failure_is_swallowed(self, monkeypatch):
-        monkeypatch.setenv(
-            "POSEIDON_OTLP_METRICS_ENDPOINT", "http://collector:4318/v1/metrics"
+    def test_exporter_returned_failure_logs_once_and_cleans_up(self, monkeypatch):
+        self._enable(monkeypatch)
+        modules, exporters, providers, _ = self._fake_modules(
+            lambda exporter, data, timeout: "failure"
         )
-
-        class BrokenProvider:
-            def __init__(self, resource=None, metric_readers=None):
-                pass
-
-            def get_meter(self, name):
-                return object()
-
-            def shutdown(self, timeout_millis):
-                raise RuntimeError("boom")
-
-        modules = {
-            "OTLPMetricExporter": lambda **kwargs: object(),
-            "PeriodicExportingMetricReader": lambda *args, **kwargs: object(),
-            "MeterProvider": BrokenProvider,
-            "Resource": SimpleNamespace(create=lambda attributes: attributes),
-            "SERVICE_NAME": "service.name",
-        }
         monkeypatch.setattr(metrics, "_try_import_otel_metrics", lambda: (True, modules))
         monkeypatch.setattr(metrics, "record_run_metrics", Mock())
         logged = Mock()
         monkeypatch.setattr("poseidon.utils.log_event", logged)
 
         assert metrics.export_otlp_metrics(self._empty_metrics()) is False
-        assert logged.call_count == 1
+        assert len(exporters[0].exports) == 1
+        assert exporters[0].shutdown_called is True
+        assert providers[0].shutdown_called is True
+        logged.assert_called_once()
+        assert "failure" in logged.call_args.kwargs["error"].lower()
+
+    def test_exporter_exception_logs_once_and_cleans_up(self, monkeypatch):
+        self._enable(monkeypatch)
+
+        def fail_export(exporter, data, timeout):
+            raise RuntimeError("connection refused")
+
+        modules, exporters, providers, _ = self._fake_modules(fail_export)
+        monkeypatch.setattr(metrics, "_try_import_otel_metrics", lambda: (True, modules))
+        monkeypatch.setattr(metrics, "record_run_metrics", Mock())
+        logged = Mock()
+        monkeypatch.setattr("poseidon.utils.log_event", logged)
+
+        assert metrics.export_otlp_metrics(self._empty_metrics()) is False
+        assert len(exporters[0].exports) == 1
+        assert exporters[0].shutdown_called is True
+        assert providers[0].shutdown_called is True
+        logged.assert_called_once()
+        assert "connection refused" in logged.call_args.kwargs["error"]
+
+    def test_export_after_deadline_is_failure_not_success(self, monkeypatch):
+        self._enable(monkeypatch)
+        now = [0.0]
+
+        def slow_export(exporter, data, timeout):
+            now[0] = 6.0
+            return "success"
+
+        modules, exporters, _, _ = self._fake_modules(slow_export)
+        monkeypatch.setattr(metrics, "_try_import_otel_metrics", lambda: (True, modules))
+        monkeypatch.setattr(metrics, "record_run_metrics", Mock())
+        monkeypatch.setattr(metrics.time, "monotonic", lambda: now[0])
+        logged = Mock()
+        monkeypatch.setattr("poseidon.utils.log_event", logged)
+
+        assert metrics.export_otlp_metrics(self._empty_metrics()) is False
+        assert len(exporters[0].exports) == 1
+        logged.assert_called_once()
+        assert "5" in logged.call_args.kwargs["error"]
 
 
 class TestDashboardContract:

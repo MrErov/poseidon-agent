@@ -17,6 +17,7 @@ from poseidon.exceptions import (
     ArtifactSaveError,
     CompletionError,
     IllegalTransitionError,
+    InputValidationError,
 )
 
 _REPORT = "---\neffective_verdict: audited\n---\n# Audit report\n"
@@ -57,9 +58,18 @@ def _phase_inputs(tmp_path: Path) -> Path:
     return spec_file
 
 
-def _runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PhaseRunner:
+def _runner(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    output: StringIO | None = None,
+) -> PhaseRunner:
     monkeypatch.chdir(tmp_path)
-    console = Console(file=StringIO(), force_terminal=False, color_system=None, width=120)
+    console = Console(
+        file=output if output is not None else StringIO(),
+        force_terminal=False,
+        color_system=None,
+        width=120,
+    )
     return PhaseRunner(console=console)
 
 
@@ -109,6 +119,28 @@ class TestPhaseRunnerMetrics:
             metrics.FIRST_ATTEMPT_SUCCESSES: 1,
         }
         assert run_metrics.token_counts == {}
+
+    def test_duration_includes_run_context_setup(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec_file = _phase_inputs(tmp_path)
+        monkeypatch.setenv("POSEIDON_OTLP_METRICS_ENDPOINT", "http://collector:4318/v1/metrics")
+        runner = _runner(tmp_path, monkeypatch)
+        exported = Mock(return_value=True)
+        now = [100.0]
+        build_context = runner._build_run_context
+
+        def slow_build_context(*args, **kwargs):
+            now[0] += 3.0
+            return build_context(*args, **kwargs)
+
+        monkeypatch.setattr(runner, "_build_run_context", slow_build_context)
+        monkeypatch.setattr("poseidon.core.time.monotonic", lambda: now[0])
+
+        with patch("poseidon.core.export_otlp_metrics", exported):
+            _run_success(runner, spec_file)
+
+        assert exported.call_args.args[0].duration_seconds == 3.0
 
     def test_resume_counts_retries_resumes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -205,6 +237,83 @@ class TestPhaseRunnerMetrics:
         run_metrics = exported.call_args.args[0]
         assert run_metrics.counters[metrics.HUMAN_OVERRIDES] == 1
 
+    def test_force_below_audit_limit_is_not_human_override(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec_file = _phase_inputs(tmp_path)
+        monkeypatch.setenv("POSEIDON_OTLP_METRICS_ENDPOINT", "http://collector:4318/v1/metrics")
+        runner = _runner(tmp_path, monkeypatch)
+        exported = Mock(return_value=True)
+
+        with patch("poseidon.core.export_otlp_metrics", exported):
+            _run_success(runner, spec_file, force=True)
+
+        assert metrics.HUMAN_OVERRIDES not in exported.call_args.args[0].counters
+
+    def test_audit_limit_without_force_is_not_human_override(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec_file = _phase_inputs(tmp_path)
+        for number in (1, 2, 3):
+            (spec_file.parent / f"US-005.audit.{number}.md").write_text("old", encoding="utf-8")
+        monkeypatch.setenv("POSEIDON_OTLP_METRICS_ENDPOINT", "http://collector:4318/v1/metrics")
+        runner = _runner(tmp_path, monkeypatch)
+        exported = Mock(return_value=True)
+
+        with (
+            patch("poseidon.core.export_otlp_metrics", exported),
+            pytest.raises(InputValidationError, match="Goldfish audit limit"),
+        ):
+            _run_success(runner, spec_file)
+
+        assert metrics.HUMAN_OVERRIDES not in exported.call_args.args[0].counters
+
+    def test_local_executor_clears_usage_and_emits_no_token_metrics(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec_file = _phase_inputs(tmp_path)
+        monkeypatch.setenv("POSEIDON_OTLP_METRICS_ENDPOINT", "http://collector:4318/v1/metrics")
+        runner = _runner(tmp_path, monkeypatch)
+        runner.execution_engine.last_usage = {
+            "prompt_tokens": 99,
+            "completion_tokens": 88,
+            "cost_usd": 1.0,
+        }
+        runner.execution_engine.delegator.execute = Mock(return_value=_REPORT)
+        exported = Mock(return_value=True)
+
+        with patch("poseidon.core.export_otlp_metrics", exported):
+            content = runner.run(
+                "1b", str(spec_file), "modelo", executor="claude-code"
+            )
+
+        run_metrics = exported.call_args.args[0]
+        assert content == _REPORT
+        assert run_metrics.token_counts == {}
+        assert run_metrics.cost_usd is None
+
+    def test_invalid_usage_does_not_fail_or_emit_token_metrics(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec_file = _phase_inputs(tmp_path)
+        monkeypatch.setenv("POSEIDON_OTLP_METRICS_ENDPOINT", "http://collector:4318/v1/metrics")
+        runner = _runner(tmp_path, monkeypatch)
+        response = _response()
+        response.usage = SimpleNamespace(prompt_tokens=-1, completion_tokens="many")
+        response._hidden_params = {"response_cost": float("nan")}
+        exported = Mock(return_value=True)
+
+        with (
+            patch("poseidon.core.export_otlp_metrics", exported),
+            patch("poseidon.core.litellm.completion", return_value=response),
+        ):
+            content = runner.run("1b", str(spec_file), "modelo")
+
+        run_metrics = exported.call_args.args[0]
+        assert content == _REPORT
+        assert run_metrics.token_counts == {}
+        assert run_metrics.cost_usd is None
+
     def test_disabled_metrics_do_not_import_sdk(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -220,21 +329,36 @@ class TestPhaseRunnerMetrics:
     def test_missing_exporter_logs_error_and_preserves_run(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        spec_file = _phase_inputs(tmp_path)
         monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
-        monkeypatch.setenv("POSEIDON_OTLP_METRICS_ENDPOINT", "http://collector:4318/v1/metrics")
-        runner = _runner(tmp_path, monkeypatch)
         monkeypatch.setattr(metrics, "_try_import_otel_metrics", lambda: (False, {}))
-        flushed = Mock()
 
-        with patch("poseidon.core.flush_otlp_events", flushed):
-            content = _run_success(runner, spec_file)
+        def invoke(root: Path, metrics_enabled: bool):
+            root.mkdir()
+            spec_file = _phase_inputs(root)
+            output = StringIO()
+            runner = _runner(root, monkeypatch, output)
+            utils._LOG_FILE = None
+            if metrics_enabled:
+                monkeypatch.setenv(
+                    "POSEIDON_OTLP_METRICS_ENDPOINT",
+                    "http://collector:4318/v1/metrics",
+                )
+            else:
+                monkeypatch.delenv("POSEIDON_OTLP_METRICS_ENDPOINT", raising=False)
+            flushed = Mock()
+            with patch("poseidon.core.flush_otlp_events", flushed):
+                content = _run_success(runner, spec_file)
+            flushed.assert_called_once()
+            artifact = spec_file.parent / "US-005.audit.1.md"
+            return content, artifact.read_bytes(), output.getvalue()
 
-        assert content == _REPORT
-        flushed.assert_called_once()
+        baseline = invoke(tmp_path / "baseline", metrics_enabled=False)
+        failed_export = invoke(tmp_path / "failed-export", metrics_enabled=True)
+
+        assert failed_export == baseline
         errors = [
             event
-            for event in _events(tmp_path)
+            for event in _events(tmp_path / "failed-export")
             if event["event"] == "error" and "OTLP metrics export failed" in event.get("error", "")
         ]
         assert len(errors) == 1

@@ -11,7 +11,7 @@ created_by: 01-sdd-spec-writer
 created_at: 2026-12-07
 status: certified
 goldfish_audit: specs/US-005-observability-dashboard-metrics.audit.2.md
-drift_report: specs/US-005-observability-dashboard-metrics.drift.1.md
+drift_report: specs/US-005-observability-dashboard-metrics.drift.3.md
 ---
 
 # SPEC: US-005 — Real Metrics for the Grafana Dashboard
@@ -116,4 +116,4 @@ Return to the Navigator with the failing gate and the reason.
 
 ## 8. [M] Traceability Metadata
 
-- us_id: US-005 · spec_version: 0.2.0 · created_by: 01-sdd-spec-writer · created_at: 2026-12-07 · status: certified · goldfish_audit: specs/US-005-observability-dashboard-metrics.audit.2.md · drift_report: specs/US-005-observability-dashboard-metrics.drift.1.md
+- us_id: US-005 · spec_version: 0.2.0 · created_by: 01-sdd-spec-writer · created_at: 2026-12-07 · status: certified · goldfish_audit: specs/US-005-observability-dashboard-metrics.audit.2.md · drift_report: specs/US-005-observability-dashboard-metrics.drift.3.md

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -74,6 +74,28 @@ def test_execute_resets_usage_between_calls() -> None:
         assert engine.last_usage == {"prompt_tokens": 3, "completion_tokens": 2}
         engine.execute([{"role": "user", "content": "hi"}], "api", "model")
 
+    assert engine.last_usage is None
+
+
+@pytest.mark.parametrize("executor", ["claude-code", "codex", "opencode", "herdr"])
+def test_execute_local_clears_previous_api_usage(executor: str) -> None:
+    response = _response("api")
+    response.usage = {"prompt_tokens": 3, "completion_tokens": 2}
+    delegator = Mock()
+    delegator.execute.return_value = "local"
+    herdr_delegator = Mock()
+    herdr_delegator.execute.return_value = "local"
+    engine = ExecutionEngine(
+        delegator=delegator,
+        herdr_delegator=herdr_delegator,
+    )
+    messages = [{"role": "user", "content": "hi"}]
+
+    with patch("poseidon.execution_engine.litellm.completion", return_value=response):
+        engine.execute(messages, "api", "model")
+    assert engine.last_usage is not None
+
+    assert engine.execute(messages, executor, "model") == "local"
     assert engine.last_usage is None
 
 

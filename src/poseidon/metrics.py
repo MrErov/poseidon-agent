@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import os
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -230,13 +231,17 @@ def _try_import_otel_metrics() -> tuple[bool, dict[str, Any]]:
             OTLPMetricExporter,
         )
         from opentelemetry.sdk.metrics import MeterProvider
-        from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+        from opentelemetry.sdk.metrics.export import (
+            InMemoryMetricReader,
+            MetricExportResult,
+        )
         from opentelemetry.sdk.resources import SERVICE_NAME, Resource
 
         return True, {
             "OTLPMetricExporter": OTLPMetricExporter,
             "MeterProvider": MeterProvider,
-            "PeriodicExportingMetricReader": PeriodicExportingMetricReader,
+            "InMemoryMetricReader": InMemoryMetricReader,
+            "MetricExportResult": MetricExportResult,
             "Resource": Resource,
             "SERVICE_NAME": SERVICE_NAME,
         }
@@ -264,38 +269,75 @@ def export_otlp_metrics(
     endpoint: str | None = None,
     timeout: float = _OTLP_EXPORT_TIMEOUT_SECONDS,
 ) -> bool:
-    """Export one run's metrics to OTLP/HTTP, best-effort.
+    """Collect and export exactly one snapshot, observing the exporter result.
 
-    The environment variable is checked before any import, so an unset endpoint
-    costs nothing. ``shutdown()`` forces exactly one export; every failure is
-    logged as an ``error`` event and swallowed. The phase result is unaffected.
+    One monotonic deadline covers collection, export and cleanup. Every failure
+    produces exactly one Poseidon ``error`` event and returns ``False``; only an
+    observed ``MetricExportResult.SUCCESS`` within the budget returns ``True``.
     """
     endpoint = endpoint or os.environ.get("POSEIDON_OTLP_METRICS_ENDPOINT")
     if not endpoint:
         return False
 
-    has_otel, modules = _try_import_otel_metrics()
-    if not has_otel:
-        _log_metrics_error("opentelemetry not available")
-        return False
+    started = time.monotonic()
+    deadline = started
+    exporter: Any = None
+    provider: Any = None
+    failure: Exception | None = None
+
+    def remaining_ms() -> int:
+        return max(0, math.ceil((deadline - time.monotonic()) * 1000))
 
     try:
+        timeout_seconds = max(0.0, float(timeout))
+        deadline = started + timeout_seconds
+        has_otel, modules = _try_import_otel_metrics()
+        if not has_otel:
+            raise RuntimeError("opentelemetry not available")
+        if remaining_ms() == 0:
+            raise TimeoutError(f"export exceeded {timeout_seconds:g} s budget")
+
         resource = modules["Resource"].create({modules["SERVICE_NAME"]: "poseidon"})
-        exporter = modules["OTLPMetricExporter"](endpoint=endpoint, timeout=timeout)
-        reader = modules["PeriodicExportingMetricReader"](
-            exporter,
-            export_interval_millis=60000,
-            export_timeout_millis=timeout * 1000,
+        exporter = modules["OTLPMetricExporter"](
+            endpoint=endpoint,
+            timeout=max(0.0, deadline - time.monotonic()),
         )
+        reader = modules["InMemoryMetricReader"]()
         provider = modules["MeterProvider"](resource=resource, metric_readers=[reader])
-        try:
-            record_run_metrics(provider.get_meter("poseidon"), run_metrics)
-        finally:
-            provider.shutdown(timeout_millis=timeout * 1000)
-        return True
+        record_run_metrics(provider.get_meter("poseidon"), run_metrics)
+        metrics_data = reader.get_metrics_data()
+
+        export_timeout_ms = remaining_ms()
+        if export_timeout_ms == 0:
+            raise TimeoutError(f"export exceeded {timeout_seconds:g} s budget")
+        result = exporter.export(metrics_data, timeout_millis=export_timeout_ms)
+        if result != modules["MetricExportResult"].SUCCESS:
+            result_name = getattr(result, "name", str(result))
+            raise RuntimeError(f"exporter returned {result_name}")
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"export exceeded {timeout_seconds:g} s budget")
     except Exception as exc:
-        _log_metrics_error(str(exc))
+        failure = exc
+    finally:
+        # Cleanup is independent for each resource: one failure must not skip the
+        # other shutdown, and cleanup errors are folded into the single log below.
+        if provider is not None:
+            try:
+                provider.shutdown(timeout_millis=remaining_ms())
+            except Exception as exc:
+                if failure is None:
+                    failure = exc
+        if exporter is not None:
+            try:
+                exporter.shutdown(timeout_millis=remaining_ms())
+            except Exception as exc:
+                if failure is None:
+                    failure = exc
+
+    if failure is not None:
+        _log_metrics_error(str(failure))
         return False
+    return True
 
 
 __all__ = [

@@ -160,10 +160,10 @@ class PhaseRunner:
         if cancel_event is not None and cancel_event.is_set():
             raise InputValidationError("Execution cancelled before start.")
 
+        run_started = time.monotonic()
         run_context = self._build_run_context(
             phase, spec_path, model_name, executor, resume_session
         )
-        run_started = time.monotonic()
         set_run_context(**run_context)
         self._last_message_count = 0
         self._last_response_length = 0
