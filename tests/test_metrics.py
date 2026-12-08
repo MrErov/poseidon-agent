@@ -520,6 +520,9 @@ class TestExampleStack:
         services = compose["services"]
 
         assert {"otel-collector", "prometheus", "grafana"} <= set(services)
+        assert services["otel-collector"]["image"] == (
+            "otel/opentelemetry-collector-contrib:0.115.1"
+        )
         assert any("4318" in str(port) for port in services["otel-collector"]["ports"])
         assert any("9090" in str(port) for port in services["prometheus"]["ports"])
         assert any("3000" in str(port) for port in services["grafana"]["ports"])
