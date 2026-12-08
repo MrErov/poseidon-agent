@@ -109,6 +109,9 @@ def test_delegator_raises_on_timeout_and_kills_process_tree(monkeypatch) -> None
     killpg = Mock()
     monkeypatch.setattr(delegator_module.subprocess, "run", taskkill)
     monkeypatch.setattr(delegator_module.os, "killpg", killpg, raising=False)
+    # The mocked PID has no real process group, so on POSIX getpgid() would
+    # raise and the code would fall back to process.kill().
+    monkeypatch.setattr(delegator_module.os, "getpgid", lambda pid: pid, raising=False)
 
     with patch("poseidon.delegator.subprocess.Popen", return_value=process):
         with pytest.raises(DelegationError, match="exceeded the 1-second timeout"):

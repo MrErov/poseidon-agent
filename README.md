@@ -268,6 +268,7 @@ JSONL logging and OTLP export are independent opt-ins:
 ```bash
 export POSEIDON_LOG_JSON=1
 export POSEIDON_OTLP_ENDPOINT=http://localhost:4318/v1/traces  # optional
+pip install "poseidon-agent[otlp]"  # only needed for OTLP export
 ```
 
 Logs go to `.poseidon/logs/poseidon.log.jsonl`. With an OTLP endpoint, Poseidon also buffers the run's correlated events and flushes them at the terminal state with a 5-second budget and one retry. Export failures never change the phase result.

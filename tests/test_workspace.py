@@ -650,12 +650,13 @@ def test_export_stale_symlink_at_destination_aborts(ws_root: Path, repo_root: Pa
     cfg = WorkspaceConfig(export="icm", root=ws_root, auto=False)
     mgr = WorkspaceManager(cfg, repo_root=repo_root)
 
-    (ws_root).mkdir(parents=True)
-    (ws_root / "01-specs").mkdir(parents=True)
-    (ws_root / "01-specs" / "US-001.spec.md").symlink_to("/nonexistent")
-
     (repo_root / "specs").mkdir()
     (repo_root / "specs" / "US-001.spec.md").write_text("# Spec")
+    mgr.export()
+
+    destination = ws_root / "01-specs" / "US-001.spec.md"
+    destination.unlink()
+    destination.symlink_to("/nonexistent")
 
     with pytest.raises(Exception, match="collision"):
         mgr.export()
@@ -2134,7 +2135,7 @@ def test_write_path_traversal_blocked(ws_root: Path, repo_root: Path) -> None:
     outside = repo_root / "outside"
     outside.mkdir()
     (ws_root / "01-specs").mkdir(parents=True)
-    (ws_root / "01-specs" / "evil.md").symlink_to(outside / "target.md")
+    (ws_root / "01-specs" / "US-001.spec.md").symlink_to(outside / "target.md")
 
     (repo_root / "specs").mkdir()
     (repo_root / "specs" / "US-001.spec.md").write_text("# Spec")

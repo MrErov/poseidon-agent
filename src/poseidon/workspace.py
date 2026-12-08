@@ -933,14 +933,17 @@ class WorkspaceManager:
                 elif glob == "templates/*.md":
                     all_templates[src.name] = dest
 
-        # Validate everything before writing anything (AC-3/AC-4).
+        # Validate everything before writing anything (AC-3/AC-4). Ownership
+        # is checked first so an unowned symlink is reported as ``unowned``
+        # (the spec's force rules depend on that classification); collision
+        # only applies to owned destinations, such as a manifest file that was
+        # replaced by a symlink after a previous export.
         self._check_scaffold_state()
-        self._check_collisions(dest_map)
-        self._check_relations_headings(dest_map)
-
         prev_manifest = _read_manifest(self.root)
         prev_files = prev_manifest.get("files", {}) if prev_manifest else {}
         self._check_unowned(dest_map, prev_files, force)
+        self._check_collisions(dest_map)
+        self._check_relations_headings(dest_map)
 
         init_stats = self.init()
         stats = ExportStats(
@@ -1019,17 +1022,18 @@ class WorkspaceManager:
             rel = _normalize_posix(dest.relative_to(self.root))
             if rel in owned:
                 continue
-            if dest.exists():
-                try:
-                    resolved = dest.resolve()
-                    root_resolved = self.root.resolve()
-                    resolved.relative_to(root_resolved)
-                    if not dest.is_file():
-                        unowned.append(f"{rel} (not a regular file)")
-                    else:
-                        unowned.append(rel)
-                except ValueError:
-                    unowned.append(f"{rel} (outside root)")
+            if not (dest.exists() or dest.is_symlink()):
+                continue
+            try:
+                resolved = dest.resolve()
+                root_resolved = self.root.resolve()
+                resolved.relative_to(root_resolved)
+                if dest.is_symlink() or not dest.is_file():
+                    unowned.append(f"{rel} (not a regular file)")
+                else:
+                    unowned.append(rel)
+            except ValueError:
+                unowned.append(f"{rel} (outside root)")
 
         if unowned and not force:
             raise PoseidonError("\n".join(f"unowned: {u}" for u in unowned))

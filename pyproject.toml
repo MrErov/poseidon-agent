@@ -38,6 +38,10 @@ classifiers = [
 api = [
     "litellm>=1.60,<2",
 ]
+otlp = [
+    "opentelemetry-sdk>=1.27,<2",
+    "opentelemetry-exporter-otlp-proto-http>=1.27,<2",
+]
 binary = [
     "pyinstaller>=6.11,<7",
 ]
@@ -48,6 +52,10 @@ dev = [
     # The test suite patches `poseidon.core.litellm.completion`,
     # so the API executor's optional dependency must be installed for tests.
     "litellm>=1.60,<2",
+    # OTLP tests exercise the real exporter; without it they silently take the
+    # "opentelemetry not available" branch on CI.
+    "opentelemetry-sdk>=1.27,<2",
+    "opentelemetry-exporter-otlp-proto-http>=1.27,<2",
 ]
 
 [project.scripts]

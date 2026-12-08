@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Added
+- **OTLP install extra**: `pip install "poseidon-agent[otlp]"` installs the OpenTelemetry SDK and HTTP exporter. The `dev` extra now includes them so OTLP tests exercise the real exporter instead of silently taking the unavailable-dependency branch on CI.
+
+### Fixed
+- **Cross-platform CI**: the timeout test now stubs POSIX process groups, and workspace export classifies unowned symlinks before collision checks. This matches US-004 AC-3 on Linux: unowned symlinks are reported as `unowned` and still abort under `--force`, while owned symlink destinations remain `collision` errors.
+
 ## [4.3.0] - 2026-12-07
 
 ### Added
