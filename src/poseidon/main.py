@@ -20,6 +20,13 @@ from poseidon.config_manager import (
     save_config,
 )
 from poseidon.console import configure_utf8_output
+from poseidon.doctor import (
+    EXECUTOR_LABELS,
+    LOCAL_EXECUTOR_BINARIES,
+    LOCAL_EXECUTOR_ENV_VARS,
+    LOCAL_EXECUTORS,
+    extended_checks,
+)
 from poseidon.exceptions import GateError, PoseidonError
 from poseidon.herdr_delegator import HerdrDelegator
 from poseidon.hygiene import apply_moves, plan_audit_archive, plan_scratch_archive
@@ -69,26 +76,6 @@ _EXECUTOR_CHOICES: tuple[tuple[str, str], ...] = (
     ("OpenCode — uses your configured provider", "opencode"),
     ("API key via LiteLLM — NVIDIA NIM, OpenAI, Anthropic...", "api"),
 )
-_LOCAL_EXECUTORS = {"claude-code", "codex", "opencode"}
-_EXECUTOR_LABELS = {
-    "api": "LiteLLM API",
-    "claude-code": "Claude Code",
-    "codex": "Codex",
-    "opencode": "OpenCode",
-    "herdr": "Herdr",
-}
-_LOCAL_EXECUTOR_BINARIES = {
-    "claude-code": "claude",
-    "codex": "codex",
-    "opencode": "opencode",
-}
-_LOCAL_EXECUTOR_ENV_VARS = {
-    "claude-code": "POSEIDON_CLAUDE_CODE_BIN",
-    "codex": "POSEIDON_CODEX_BIN",
-    "opencode": "POSEIDON_OPENCODE_BIN",
-}
-
-
 # MCP command group
 mcp_app = typer.Typer(
     name="mcp",
@@ -288,8 +275,8 @@ def config_init(
             "in your environment or a [bold].env[/bold] file."
         )
     else:
-        label = _EXECUTOR_LABELS[executor]
-        binary = _LOCAL_EXECUTOR_BINARIES[executor]
+        label = EXECUTOR_LABELS[executor]
+        binary = LOCAL_EXECUTOR_BINARIES[executor]
         plan = {
             "claude-code": "your existing Claude subscription",
             "codex": "your existing ChatGPT subscription",
@@ -301,7 +288,7 @@ def config_init(
         )
         console.print(
             f"Make sure [bold]{binary}[/bold] is installed and logged in "
-            f"(override the binary with [bold]{_LOCAL_EXECUTOR_ENV_VARS[executor]}[/bold])."
+            f"(override the binary with [bold]{LOCAL_EXECUTOR_ENV_VARS[executor]}[/bold])."
         )
 
     console.print("Run [bold]poseidon doctor[/bold] to verify your setup.")
@@ -343,7 +330,7 @@ def models_list() -> None:
         roles = manager.load().get("roles") or {}
         executors = sorted({_effective_executor(settings) for settings in roles.values()})
         if executors and executors != ["api"]:
-            labels = ", ".join(_EXECUTOR_LABELS.get(name, name) for name in executors)
+            labels = ", ".join(EXECUTOR_LABELS.get(name, name) for name in executors)
             console.print(
                 f"[yellow]Executors:[/yellow] {labels}. "
                 "Local CLIs choose their own model, so `model_routing` only "
@@ -416,7 +403,7 @@ def _current_executor(existing: dict[str, Any]) -> str:
     for role_name in ordered:
         settings = roles.get(role_name) or {}
         executor = settings.get("executor")
-        if executor in _EXECUTOR_LABELS:
+        if executor in EXECUTOR_LABELS:
             return str(executor)
     return "api"
 
@@ -1100,35 +1087,15 @@ def doctor_command(
             "Optional — only needed for executor=herdr",
         )
 
-    # 5. Local subscription CLIs configured in config.yaml
-    for executor in sorted(configured_executors & _LOCAL_EXECUTORS):
-        label = _EXECUTOR_LABELS[executor]
-        binary = _LOCAL_EXECUTOR_BINARIES[executor]
-        env_var = _LOCAL_EXECUTOR_ENV_VARS[executor]
-        executable = os.environ.get(env_var, "").strip() or shutil.which(binary)
-        if executable:
-            table.add_row(
-                f"{label} CLI",
-                "[green]✅[/green]",
-                f"Found at {executable}",
-            )
-        else:
-            table.add_row(
-                f"{label} CLI",
-                "[red]❌[/red]",
-                f"'{binary}' not found in PATH. Install it or set {env_var}.",
-            )
-            all_ok = False
-
-    # 6. API Keys — required only when a role uses the API executor.
+    # 5. API Keys — required only when a role uses the API executor.
     api_keys = {
         "NVIDIA_NIM_API_KEY": "NVIDIA NIM",
         "OPENAI_API_KEY": "OpenAI",
         "ANTHROPIC_API_KEY": "Anthropic",
     }
     api_required = "api" in configured_executors
-    local_executors = sorted(configured_executors & _LOCAL_EXECUTORS)
-    local_label = " / ".join(_EXECUTOR_LABELS[name] for name in local_executors)
+    local_executors = sorted(configured_executors & LOCAL_EXECUTORS)
+    local_label = " / ".join(EXECUTOR_LABELS[name] for name in local_executors)
     for env_var, label in api_keys.items():
         if os.environ.get(env_var):
             detail = f"{env_var} is set"
@@ -1151,6 +1118,27 @@ def doctor_command(
                 "[dim]ℹ️[/dim]",
                 f"{env_var} not needed with {local_label}",
             )
+
+    # 6. Extended offline checks (US-007). Rows are appended before Hygiene and
+    # never import, execute or contact the integrations being inspected.
+    _STATUS_STYLES = {
+        "pass": "[green]✅[/green]",
+        "info": "[dim]ℹ️[/dim]",
+        "fail": "[red]❌[/red]",
+    }
+    for check in extended_checks(
+        working_dir,
+        configured_executors,
+        os.environ,
+        which=shutil.which,
+    ):
+        table.add_row(
+            check.name,
+            _STATUS_STYLES[check.status],
+            check.detail,
+        )
+        if check.status == "fail":
+            all_ok = False
 
     # 7. Local artifact hygiene
     audit_moves = plan_audit_archive(working_dir / "specs")

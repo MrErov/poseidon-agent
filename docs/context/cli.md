@@ -12,6 +12,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - Manage MCP server registry across agents (opencode, codex, claude)
 - Run environment health checks (`doctor`) and archive local residue (`clean`)
 - **US-006 (certified): enriched read-only status** — `status.py` collects recorded spec status, current+archived audit counts, safely confined drift verdicts and observability flags; no writes, network, model/core/OTel imports or endpoint disclosure
+- **US-007 (audited): extended offline doctor** — `doctor.py` validates executor binary overrides, LiteLLM/OTel package availability, OTLP URL syntax and workspace permissions without imports, executions, network probes or writes
 
 ## Public interface
 - `poseidon` — Typer app entry point (`src/poseidon/main.py:app`)
@@ -19,7 +20,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `poseidon status` — Show phases, default role, spec `status · audits=N/3 · drift=verdict`, and `jsonl/traces/metrics` flags without endpoint values (US-006)
 - `poseidon demo` — Offline walkthrough ending with blocked gate
 - `poseidon tui` — Launch Textual interactive interface
-- `poseidon doctor` — Environment health check; `--strict` fails on local hygiene residue
+- `poseidon doctor` — Environment health check; validates skills/config/executors/API keys, local binary overrides, dependency metadata, OTLP URL syntax (values never rendered) and workspace permissions; `--strict` fails on local hygiene residue (US-007)
 - `poseidon clean` — Archive superseded audits and root scratch files; dry-run by default, `--apply` moves them
 - `poseidon config init` — Interactive config.yaml creation wizard
 - `poseidon mcp list|sync` — MCP registry management
@@ -44,11 +45,12 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - Run: `poseidon --help` or `uv run poseidon --help`
 
 ## Gotchas / Observed tech debt
-- 981 lines in single file; command handlers mixed with wizard logic
+- 1177 lines in single file; command handlers mixed with wizard logic
 - `_wizard_defaults`, `_prompt_executor`, `_bind_roles_to_executor` are internal helpers not tested in isolation
 - Herdr resume path (`--resume`) only works for `herdr` and `api` executors
 - `config.yaml` path resolution uses `get_working_dir()` which behaves differently in PyInstaller frozen mode
 - `status.py` reads recorded metadata only: drift report paths are confined to the resolved workspace before reading (`invalid-path` on absolute/traversal/symlink escapes); it never imports `poseidon.core`, `litellm` or OpenTelemetry
+- `doctor.py` uses `find_spec("litellm")` and OTel distribution metadata only, injects `shutil.which` from `main.py` for mock compatibility, and never imports, executes or contacts integrations
 
 ## Last updated
 2026-12-08 (skill 0.1.0)

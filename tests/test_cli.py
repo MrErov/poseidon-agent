@@ -378,7 +378,10 @@ def test_doctor_command_reports_ready(tmp_path: Path, monkeypatch) -> None:
         encoding="utf-8",
     )
 
-    with patch("shutil.which", return_value="/usr/bin/hc"):
+    with (
+        patch("shutil.which", return_value="/usr/bin/hc"),
+        patch("poseidon.doctor.find_spec", return_value=object()),
+    ):
         result = cli.invoke(app, ["doctor"])
 
     assert result.exit_code == 0, result.output
@@ -390,7 +393,10 @@ def test_doctor_command_reports_missing_meta_skills(tmp_path: Path, monkeypatch)
     """Test doctor command when .meta-skills is missing."""
     monkeypatch.chdir(tmp_path)
 
-    with patch("shutil.which", return_value="/usr/bin/hc"):
+    with (
+        patch("shutil.which", return_value="/usr/bin/hc"),
+        patch("poseidon.doctor.find_spec", return_value=object()),
+    ):
         result = cli.invoke(app, ["doctor"])
 
     assert result.exit_code == 1, result.output
@@ -409,7 +415,10 @@ def test_doctor_command_reports_invalid_config(tmp_path: Path, monkeypatch) -> N
         encoding="utf-8",
     )
 
-    with patch("shutil.which", return_value="/usr/bin/hc"):
+    with (
+        patch("shutil.which", return_value="/usr/bin/hc"),
+        patch("poseidon.doctor.find_spec", return_value=object()),
+    ):
         result = cli.invoke(app, ["doctor"])
 
     assert result.exit_code == 1, result.output
