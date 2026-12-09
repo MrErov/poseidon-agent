@@ -13,6 +13,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - Run environment health checks (`doctor`) and archive local residue (`clean`)
 - **US-006 (certified): enriched read-only status** — `status.py` collects recorded spec status, current+archived audit counts, safely confined drift verdicts and observability flags; no writes, network, model/core/OTel imports or endpoint disclosure
 - **US-007 (audited): extended offline doctor** — `doctor.py` validates executor binary overrides, LiteLLM/OTel package availability, OTLP URL syntax and workspace permissions without imports, executions, network probes or writes
+- **US-008 (certified): OpenCode model catalog check** — `model_catalog.py` collects OpenCode-bound role/Herdr/agent model references and compares them with one `opencode models` call; read-only, no model execution, no writes and no stderr/environment disclosure
 
 ## Public interface
 - `poseidon` — Typer app entry point (`src/poseidon/main.py:app`)
@@ -25,6 +26,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `poseidon config init` — Interactive config.yaml creation wizard
 - `poseidon mcp list|sync` — MCP registry management
 - `poseidon models list` — Show model routing per role
+- `poseidon models check [--json] [--agents-dir PATH]` — Validate OpenCode role, Herdr and agent model references against `opencode models`; exit 0 all valid, 1 findings, 2 catalog/config error (US-008)
 - `poseidon workspace init|export [--force]|check` — Manage the opt-in ICM/Obsidian mirror (US-004)
 
 ## Dependencies
@@ -51,6 +53,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `config.yaml` path resolution uses `get_working_dir()` which behaves differently in PyInstaller frozen mode
 - `status.py` reads recorded metadata only: drift report paths are confined to the resolved workspace before reading (`invalid-path` on absolute/traversal/symlink escapes); it never imports `poseidon.core`, `litellm` or OpenTelemetry
 - `doctor.py` uses `find_spec("litellm")` and OTel distribution metadata only, injects `shutil.which` from `main.py` for mock compatibility, and never imports, executes or contacts integrations
+- `model_catalog.py` runs only `opencode models` (30 s timeout, argv, no shell), strips one `#variant` suffix for matching only, and never imports `poseidon.core`, LiteLLM or PhaseRunner
 
 ## Last updated
-2026-12-08 (skill 0.1.0)
+2026-12-09 (skill 0.1.0)

@@ -1,5 +1,6 @@
 """Poseidón command-line interface."""
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -34,6 +35,12 @@ from poseidon.mcp_manager import (
     get_config_paths,
     list_all_mcps,
     sync_mcp,
+)
+from poseidon.model_catalog import (
+    CatalogUnavailable,
+    collect_references,
+    evaluate,
+    fetch_catalog,
 )
 from poseidon.status import collect_spec_info, observability_status
 from poseidon.utils import get_working_dir
@@ -341,6 +348,99 @@ def models_list() -> None:
             "[dim]No config.yaml found; showing built-in defaults. "
             "Run `poseidon config init` to customize.[/dim]"
         )
+
+
+@models_app.command("check")
+def models_check(
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print machine-readable JSON on stdout."),
+    ] = False,
+    agents_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--agents-dir",
+            help="OpenCode agents directory (default: XDG config or ~/.config).",
+        ),
+    ] = None,
+) -> None:
+    """Validate OpenCode model references against the local catalog."""
+    _configure_utf8_output()
+
+    try:
+        config = ConfigManager().load()
+    except ConfigError as exc:
+        detail = str(exc)
+        if json_output:
+            typer.echo(
+                json.dumps({"ok": False, "error": "config-invalid", "detail": detail})
+            )
+        else:
+            error_console.print(
+                f"[bold red]Configuration error:[/bold red] {escape(detail)}"
+            )
+        raise typer.Exit(code=2) from None
+
+    references = collect_references(config, agents_dir)
+    if references:
+        try:
+            catalog = fetch_catalog()
+        except CatalogUnavailable as exc:
+            detail = str(exc)
+            if json_output:
+                typer.echo(
+                    json.dumps(
+                        {"ok": False, "error": "catalog-unavailable", "detail": detail}
+                    )
+                )
+            else:
+                error_console.print(f"[bold red]Error:[/bold red] {escape(detail)}")
+            raise typer.Exit(code=2) from None
+    else:
+        catalog = ()
+
+    result = evaluate(references, catalog)
+
+    if json_output:
+        payload = {
+            "ok": result.invalid == 0,
+            "catalog": result.catalog,
+            "catalog_size": result.catalog_size,
+            "checked": result.checked,
+            "entries": [
+                {
+                    "source": entry.source,
+                    "model": entry.model,
+                    "status": entry.status,
+                }
+                for entry in result.entries
+            ],
+        }
+        typer.echo(json.dumps(payload))
+    elif not result.entries:
+        Console().print(
+            "No OpenCode model references to check.",
+            markup=False,
+            soft_wrap=True,
+        )
+    else:
+        console = Console(highlight=False)
+        for entry in result.entries:
+            model = entry.model if entry.model is not None else "(unreadable)"
+            console.print(
+                f"{entry.source}  {model}  {entry.status}",
+                markup=False,
+                soft_wrap=True,
+            )
+        console.print(
+            f"catalog={result.catalog} models={result.catalog_size} "
+            f"checked={result.checked}",
+            markup=False,
+            soft_wrap=True,
+        )
+
+    if result.invalid:
+        raise typer.Exit(code=1)
 
 
 def _configure_utf8_output() -> None:
