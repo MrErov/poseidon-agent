@@ -293,6 +293,19 @@ policies:
 
 The first matching rule emits a correlated `policy_decision` with evidence to the enabled sinks. `deny` is audit-only: it records the decision but never blocks or changes a phase.
 
+### Terminal notifications (optional)
+
+Get an alert when a phase run finishes instead of polling:
+
+```bash
+export POSEIDON_NOTIFY_DESKTOP=1
+export POSEIDON_NOTIFY_WEBHOOK_URL=https://hooks.example/poseidon
+```
+
+Each enabled channel sends at most one alert per started run, on success or failure; validation failures before a run starts send none. Desktop notifications use PowerShell on Windows, `osascript` on macOS and `notify-send` on Linux. The webhook receives one JSON POST with `event`, `status`, `phase`, `phase_id`, `run_id`, `attempt`, `executor`, `model` and `error_type`, with a 5-second timeout and no retries.
+
+Notifications are best-effort and independent: a channel failure is logged as a sanitized event and never changes the phase result, artifact or exit code. They run after policy evaluation, metrics export, trace flush and context cleanup. Configuration is environment-only; `config.yaml` is unchanged.
+
 ### Optional workspace mirror (ICM / Obsidian)
 
 Poseidon can mirror the artifacts it already writes into a file-only ICM workspace outside the repository. The mirror is opt-in, non-destructive and never calls a model, MCP server or the network; canonical files stay byte-identical.
@@ -337,7 +350,7 @@ poseidon run --phase 0  --executor opencode
 poseidon run --phase 1b --spec specs/US-001.md --executor herdr
 ```
 
-`--model` is required with `--executor api`; local executors manage their own auth. All subprocesses use `shell=False`, a 300 s timeout and controlled errors. Override binaries with `POSEIDON_CLAUDE_CODE_BIN`, `POSEIDON_CODEX_BIN` or `POSEIDON_OPENCODE_BIN`.
+`--model` is required with `--executor api`; local executors manage their own auth. Phase subprocesses use `shell=False`, a 300 s timeout and controlled errors; notification commands use a 5 s timeout. Override binaries with `POSEIDON_CLAUDE_CODE_BIN`, `POSEIDON_CODEX_BIN` or `POSEIDON_OPENCODE_BIN`.
 
 <details>
 <summary><strong>Advanced: Herdr persistent terminals</strong> — roles, timeouts, crash recovery</summary>

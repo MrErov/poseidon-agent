@@ -4,10 +4,11 @@
 - **Enriched read-only status (US-006)**: `poseidon status` now reports each spec's `audits=N/3` and drift verdict, plus whether JSONL, traces and metrics are enabled, without rendering endpoint values. Metadata is read locally; no writes, network, model, core or OTel imports.
 - **Extended offline doctor (US-007)**: `poseidon doctor` now validates `POSEIDON_*_BIN` overrides, LiteLLM/OTel dependency availability, OTLP URL syntax (secrets and full endpoints never rendered) and workspace permissions, while preserving existing rows, exit codes and `--strict` behavior.
 - **OpenCode model catalog validation (US-008)**: `poseidon models check [--json] [--agents-dir PATH]` validates OpenCode role, Herdr and agent model IDs against one local `opencode models` call. Variants match after stripping one `#variant`; invalid/unreadable references exit 1 and catalog/config errors exit 2.
+- **Terminal notifications (US-009)**: `POSEIDON_NOTIFY_DESKTOP=1` enables a native desktop alert and `POSEIDON_NOTIFY_WEBHOOK_URL` enables one JSON POST per terminal phase run. Notifications are best-effort, opt-in, environment-only and sent after policy evaluation, metrics export, trace flush and cleanup; channel failures never alter the phase result, artifact or exit code, and payloads/logs omit spec paths, URLs and credentials.
 
 ### Changed
-- **Documentation**: README, `docs/context/cli.md` and this changelog now cover US-006 through US-008, including `poseidon models check`.
-- **Verification**: suite total 610 collected (601 passed, 9 skipped on this Windows environment); CI green on Python 3.10–3.13.
+- **Documentation**: README, `docs/context/cli.md`, `docs/context/orchestrator.md` and this changelog now cover US-006 through US-009, including `poseidon models check` and terminal notifications.
+- **Verification**: suite total 641 collected (632 passed, 9 skipped on this Windows environment); the focused US-009 suite is 31/31.
 
 ## [4.4.0] - 2026-12-08
 

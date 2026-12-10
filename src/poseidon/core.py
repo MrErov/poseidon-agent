@@ -31,6 +31,7 @@ from poseidon.herdr_delegator import HerdrDelegator
 from poseidon.hygiene import apply_moves, plan_retention
 from poseidon.metrics import build_run_metrics, export_otlp_metrics
 from poseidon.model_router import DEFAULT_MODEL_ROUTING, ModelRouter, ModelRouting
+from poseidon.notifications import notify_run_end
 from poseidon.prompt_builder import PromptBuilder
 from poseidon.spec_state_machine import SpecStateMachine
 from poseidon.types import (
@@ -210,9 +211,20 @@ class PhaseRunner:
                     phase=phase,
                 )
             try:
-                flush_otlp_events()
+                try:
+                    flush_otlp_events()
+                finally:
+                    clear_run_context()
             finally:
-                clear_run_context()
+                try:
+                    notify_run_end(
+                        phase=phase,
+                        status=outcome["status"],
+                        error_type=outcome["error_type"],
+                        run_context=run_context,
+                    )
+                except Exception:
+                    pass
 
     def _evaluate_run_policies(
         self,

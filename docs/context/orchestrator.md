@@ -16,6 +16,7 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - **US-002 (certified): run correlation and OTLP flush** — `run()` computes the six correlation fields plus resolved executor/model, sets a thread-local context before `phase_start`, and flushes the run's buffered events in `finally`; `log_event` merges that context into every event, and export failures never change the phase result
 - **US-005 (certified): real run metrics** — monotonic duration starts before run-context construction; terminal order is policy evaluation → pure metrics build/one-shot export → trace flush → context cleanup, with independent 5-second budgets. `human_override_reason="audit_limit"` is set only for an actual `--force` bypass of the Goldfish round limit, never for every forced run.
 - **US-004 (certified): auto-export hook** — after `_update_spec_metadata` completes for phase kinds `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`, if `workspace.auto: true` and `workspace.export != none`, run `workspace export` (not `check`); reads final frontmatter values after `_update_spec_metadata` so manifest `goldfish_audit`/`drift_report` reflect post-transition state; failure emits `log_event("error", error="workspace export failed", error_type="workspace_export", phase=<phase>)` and does not affect phase result or artifact
+- **US-009 (certified): terminal notifications** — the last step of `run()`'s terminal `finally`, after US-003 policy → US-005 metrics → US-002 trace flush → cleanup, calls `notify_run_end()` once with the local run context; channels are opt-in via `POSEIDON_NOTIFY_DESKTOP=1` and nonempty `POSEIDON_NOTIFY_WEBHOOK_URL`, desktop uses native argv per platform and webhook one JSON POST (5 s, no retries); channel failures are isolated and sanitized and never change the phase result, artifact or exit code; validation before a run starts sends nothing
 
 ## Public interface
 - `PhaseRunner.__init__` — Accepts optional console, delegator, herdr_delegator, model_router, model_routing
@@ -25,7 +26,7 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - `PhaseRunner._update_spec_metadata` — Spec status transition + report linking
 
 ## Dependencies
-- Internal: config (ConfigManager), execution (ExecutionEngine), state_machine (SpecStateMachine), prompt (PromptBuilder), artifacts (artifact_prefix, round_for_path, read_owned_artifact), model_router (ModelRouter), shared_kernel (types, utils, exceptions, console)
+- Internal: config (ConfigManager), execution (ExecutionEngine), state_machine (SpecStateMachine), prompt (PromptBuilder), artifacts (artifact_prefix, round_for_path, read_owned_artifact), model_router (ModelRouter), notifications (notify_run_end), shared_kernel (types, utils, exceptions, console)
 - External: rich (Console, Markdown), yaml, threading, pathlib
 
 ## Persistence / State
@@ -49,4 +50,4 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - **US-004 auto-export hook (certified):** adds a new integration point after `_update_spec_metadata`; requires `workspace` config from `ConfigManager`; auto-export runs `export` only (not `check`) and reads spec frontmatter after metadata transition so manifest reflects final `goldfish_audit`/`drift_report`; failure is logged via `log_event` but does not change phase outcome
 
 ## Last updated
-2026-12-08 (skill 0.1.0)
+2026-12-09 (skill 0.1.0)
