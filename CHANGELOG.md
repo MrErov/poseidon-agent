@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Added
+- **Enriched read-only status (US-006)**: `poseidon status` now reports each spec's `audits=N/3` and drift verdict, plus whether JSONL, traces and metrics are enabled, without rendering endpoint values. Metadata is read locally; no writes, network, model, core or OTel imports.
+- **Extended offline doctor (US-007)**: `poseidon doctor` now validates `POSEIDON_*_BIN` overrides, LiteLLM/OTel dependency availability, OTLP URL syntax (secrets and full endpoints never rendered) and workspace permissions, while preserving existing rows, exit codes and `--strict` behavior.
+- **OpenCode model catalog validation (US-008)**: `poseidon models check [--json] [--agents-dir PATH]` validates OpenCode role, Herdr and agent model IDs against one local `opencode models` call. Variants match after stripping one `#variant`; invalid/unreadable references exit 1 and catalog/config errors exit 2.
+
+### Changed
+- **Documentation**: README, `docs/context/cli.md` and this changelog now cover US-006 through US-008, including `poseidon models check`.
+- **Verification**: suite total 610 collected (601 passed, 9 skipped on this Windows environment); CI green on Python 3.10–3.13.
+
 ## [4.4.0] - 2026-12-08
 
 ### Added

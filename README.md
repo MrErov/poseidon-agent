@@ -83,7 +83,7 @@ poseidon run --phase 1a --executor claude-code   # or codex / opencode
 NVIDIA_NIM_API_KEY=...
 ```
 
-`poseidon models list` shows routing; the API path supports 100+ providers through LiteLLM.
+`poseidon models list` shows routing; `poseidon models check` validates OpenCode model IDs against the local `opencode models` catalog. The API path supports 100+ providers through LiteLLM.
 
 > The `.meta-skills/` directory holds the phase templates Poseidon resolves against your project. They are defined by [Keel Nav](https://github.com/MrErov/keel-nav), and **this repository ships a complete copy**, so a fresh clone can run `poseidon status` and see all six phases as `ready`.
 
@@ -232,16 +232,21 @@ poseidon run --phase 1b
 - When `specs/` contains exactly one `*.spec.md`, Poseidon uses it and prints `ℹ️ Auto-detected spec: specs/US-002.spec.md`.
 - The role is resolved from `--role`, then `phase_roles`, then `default_role` in `config.yaml`, and finally `tester`.
 - `poseidon run` without arguments or with `-i` opens a wizard for phase, spec, and role.
-- `poseidon status` prints a Rich table with available phases, each spec's `status:`, and the default role.
+- `poseidon status` shows the phases, the default role, each spec's `status · audits=N/3 · drift=verdict`, and whether JSONL, traces and metrics are enabled, without printing endpoint values.
 
 ### Power-user commands
 
 ```bash
-# Environment health: .meta-skills, config.yaml, your executor, API keys
+# Environment health: skills, config, executor binaries, dependencies,
+# OTLP URL syntax, workspace permissions and local residue
 poseidon doctor
 
 # Model routing: see which model handles each phase
 poseidon models list
+
+# Validate OpenCode role, Herdr and agent model IDs (JSON for automation)
+poseidon models check
+poseidon models check --json
 
 # Reconfigure executor (Claude Code/Codex/OpenCode/API) and models interactively
 poseidon config init
@@ -258,6 +263,8 @@ poseidon run --phase 1a --spec specs/US-001.md --resume
 # Resume a Herdr terminal after a crash
 poseidon run --phase 1b --executor herdr --resume t19
 ```
+
+`poseidon models check` reads `config.yaml` and the OpenCode agents directory, runs only `opencode models`, and writes nothing. It exits `0` when every reference is valid, `1` for invalid or unreadable entries, and `2` when the catalog or config cannot be read.
 
 Sessions are saved to `.poseidon/sessions/` after every successful API call, so a timeout or network drop costs you nothing on retry.
 

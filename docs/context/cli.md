@@ -12,7 +12,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - Manage MCP server registry across agents (opencode, codex, claude)
 - Run environment health checks (`doctor`) and archive local residue (`clean`)
 - **US-006 (certified): enriched read-only status** — `status.py` collects recorded spec status, current+archived audit counts, safely confined drift verdicts and observability flags; no writes, network, model/core/OTel imports or endpoint disclosure
-- **US-007 (audited): extended offline doctor** — `doctor.py` validates executor binary overrides, LiteLLM/OTel package availability, OTLP URL syntax and workspace permissions without imports, executions, network probes or writes
+- **US-007 (certified): extended offline doctor** — `doctor.py` validates executor binary overrides, LiteLLM/OTel package availability, OTLP URL syntax and workspace permissions without imports, executions, network probes or writes
 - **US-008 (certified): OpenCode model catalog check** — `model_catalog.py` collects OpenCode-bound role/Herdr/agent model references and compares them with one `opencode models` call; read-only, no model execution, no writes and no stderr/environment disclosure
 
 ## Public interface
