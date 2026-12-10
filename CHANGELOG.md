@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [4.5.0] - 2026-12-09
+
 ### Added
 - **Enriched read-only status (US-006)**: `poseidon status` now reports each spec's `audits=N/3` and drift verdict, plus whether JSONL, traces and metrics are enabled, without rendering endpoint values. Metadata is read locally; no writes, network, model, core or OTel imports.
 - **Extended offline doctor (US-007)**: `poseidon doctor` now validates `POSEIDON_*_BIN` overrides, LiteLLM/OTel dependency availability, OTLP URL syntax (secrets and full endpoints never rendered) and workspace permissions, while preserving existing rows, exit codes and `--strict` behavior.
