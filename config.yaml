@@ -5,7 +5,7 @@ default_role: tester
 roles:
   architect:
     executor: api
-    model: nvidia_nim/moonshotai/kimi-k2-instruct
+    model: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b
   tester:
     executor: opencode
     model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
@@ -36,7 +36,7 @@ herdr:
   phase_timeouts: {}
 
 model_routing:
-  planner: "nvidia_nim/moonshotai/kimi-k2-instruct"
+  planner: "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b"
   coder: "nvidia_nim/nemotron-3-ultra-550b-a55b"
   reviewer: "nvidia_nim/mistralai/mistral-large-4-1t-a52b"
   default: "nvidia_nim/nemotron-3-ultra-550b-a55b"
