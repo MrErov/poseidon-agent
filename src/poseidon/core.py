@@ -21,9 +21,11 @@ from poseidon.delegator import LocalCLIDelegator
 from poseidon.exceptions import (
     ArtifactSaveError,
     CompletionError,  # noqa: F401 - re-exported for backward compatibility
+    ConfigValidationError,
     GateError,  # noqa: F401 - re-exported for backward compatibility
     IllegalTransitionError,
     InputValidationError,
+    PolicyViolationError,
     PoseidonError,  # noqa: F401 - re-exported for backward compatibility
 )
 from poseidon.execution_engine import ExecutionEngine
@@ -47,6 +49,7 @@ from poseidon.utils import (
     clear_run_context,
     create_dashboard,
     evaluate_policy,
+    evaluate_policy_stage,
     flush_otlp_events,
     get_working_dir,
     log_event,
@@ -170,7 +173,49 @@ class PhaseRunner:
         self._last_response_length = 0
         self._human_override_reason: str | None = None
         outcome: dict[str, Any] = {"status": "error", "error": None, "error_type": None}
+        policy_config: dict[str, Any] | None = None
+        preflight_blocked = False
+        policy_violation: PolicyViolationError | None = None
         try:
+            try:
+                policy_config = ConfigManager().load()
+            except ConfigValidationError:
+                raise
+            except Exception as exc:
+                log_event(
+                    "error",
+                    error=f"policy config load failed: {exc}",
+                    error_type=type(exc).__name__,
+                    phase=phase,
+                )
+
+            if policy_config is not None and self._has_policy_stage(
+                policy_config, "preflight"
+            ):
+                preflight_event = {
+                    **run_context,
+                    "phase": phase,
+                    "event": "phase_start",
+                }
+                try:
+                    decision = evaluate_policy_stage(
+                        preflight_event, policy_config, stage="preflight"
+                    )
+                except Exception as exc:
+                    log_event(
+                        "error",
+                        error=f"policy evaluation failed: {exc}",
+                        error_type=type(exc).__name__,
+                        phase=phase,
+                    )
+                else:
+                    if decision and decision.get("enforced"):
+                        preflight_blocked = True
+                        raise PolicyViolationError(
+                            f"Policy violation: preflight rule "
+                            f"'{decision['rule_id']}' denied the run."
+                        )
+
             result = self._run_phase(
                 phase,
                 spec_path,
@@ -191,7 +236,19 @@ class PhaseRunner:
         finally:
             outcome["message_count"] = self._last_message_count
             outcome["response_length"] = self._last_response_length
-            self._evaluate_run_policies(phase, outcome, run_context)
+            if not preflight_blocked and policy_config is not None:
+                decision = self._evaluate_run_policies(
+                    phase, outcome, run_context, policy_config
+                )
+                if decision and decision.get("enforced"):
+                    message = (
+                        f"Policy violation: terminal rule "
+                        f"'{decision['rule_id']}' denied the run."
+                    )
+                    outcome["status"] = "error"
+                    outcome["error"] = message
+                    outcome["error_type"] = "PolicyViolationError"
+                    policy_violation = PolicyViolationError(message)
             try:
                 # Metrics have their own best-effort budget and never prevent the
                 # certified trace flush or context cleanup from running.
@@ -225,27 +282,26 @@ class PhaseRunner:
                     )
                 except Exception:
                     pass
+            if policy_violation is not None:
+                raise policy_violation
+
+    @staticmethod
+    def _has_policy_stage(config: dict[str, Any], stage: str) -> bool:
+        for rule in config.get("policies") or []:
+            if (rule.get("stage") or "terminal") == stage:
+                return True
+        return False
 
     def _evaluate_run_policies(
         self,
         phase: str,
         outcome: dict[str, Any],
         run_context: dict[str, Any],
-    ) -> None:
-        """Evaluate YAML policies against the run's final event (US-003)."""
-        try:
-            config = ConfigManager().load()
-        except Exception as exc:
-            log_event(
-                "error",
-                error=f"policy config load failed: {exc}",
-                error_type=type(exc).__name__,
-                phase=phase,
-            )
-            return
-
-        if not config.get("policies"):
-            return
+        config: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Evaluate terminal policies against the run's final event (US-003)."""
+        if not self._has_policy_stage(config, "terminal"):
+            return None
 
         final_event = {
             **run_context,
@@ -258,7 +314,7 @@ class PhaseRunner:
             "event": "phase_end" if outcome["status"] == "success" else "error",
         }
         try:
-            evaluate_policy(final_event, config)
+            return evaluate_policy(final_event, config)
         except Exception as exc:
             log_event(
                 "error",
@@ -266,6 +322,7 @@ class PhaseRunner:
                 error_type=type(exc).__name__,
                 phase=phase,
             )
+            return None
 
     def _build_run_context(
         self,

@@ -15,6 +15,10 @@ class GateError(PoseidonError):
     """La compuerta de validación impide ejecutar una fase TDD."""
 
 
+class PolicyViolationError(PoseidonError):
+    """Una política en modo enforce bloqueó o reprobó un run."""
+
+
 class CompletionError(PoseidonError):
     """LiteLLM no pudo generar una respuesta utilizable."""
 

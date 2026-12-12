@@ -5,9 +5,9 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 
 ## Responsibilities
 - **types.py**: SpecStatus enum, VALID_TRANSITIONS, phase patterns, aliases, kind mappings, frontmatter splitting
-- **utils.py**: `get_working_dir()` (handles PyInstaller frozen mode), structured JSONL logging and run-scoped OTLP buffering via `log_event`, plus the US-001 observability helpers (`redact_sensitive`, `export_otlp_spans`, `create_dashboard`, `evaluate_policy`); error events use `log_event("error", error=<message>, error_type=<type>, phase=<phase>)`, where the positional event type wins over any `event` key in the data payload
+- **utils.py**: `get_working_dir()` (handles PyInstaller frozen mode), structured JSONL logging and run-scoped OTLP buffering via `log_event`, plus the US-001 observability helpers (`redact_sensitive`, `export_otlp_spans`, `create_dashboard`, `evaluate_policy`); error events use `log_event("error", error=<message>, error_type=<type>, phase=<phase>)`, where the positional event type wins over any `event` key in the data payload; US-010 adds the v1 envelope (`schema_version`, `event_id`) and the public `validate_event`; US-011 adds `evaluate_policy_stage(event, config, *, stage)` and keeps `evaluate_policy` as the terminal default
 - **metrics.py**: centralized OTel instrument names, LiteLLM usage extraction, pure `RunMetrics` builder, meter recording and one-shot result-aware OTLP metric export (US-005); no top-level OpenTelemetry imports
-- **exceptions.py**: Exception hierarchy (PoseidonError, InputValidationError, GateError, CompletionError, ArtifactSaveError, IllegalTransitionError, ConfigError, ConfigValidationError, DelegationError)
+- **exceptions.py**: Exception hierarchy (PoseidonError, InputValidationError, GateError, PolicyViolationError, CompletionError, ArtifactSaveError, IllegalTransitionError, ConfigError, ConfigValidationError, DelegationError)
 - **console.py**: `configure_utf8_output()` for Windows legacy console UTF-8 reconfiguration
 - **failures.py**: `DEFAULT_FATAL_MARKERS` tuple, `strip_ansi()`, `find_fatal_error()` for detecting unrecoverable provider failures
 - **model_router.py**: ModelRouting dataclass, DEFAULT_MODEL_ROUTING, PHASE_ALIASES, PHASE_TO_ROLE, ModelRouter class
@@ -19,11 +19,14 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 - `PHASE_ALIASES`, `PHASE_KINDS_BY_PREFIX` — Phase resolution constants (`context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`)
 - `_split_frontmatter(content)` — Returns (opening, body, closing) or None
 - `get_working_dir()` — Returns workspace Path (handles frozen binary)
-- `log_event(event_type, **data)` — JSONL logging to `.poseidon/logs/poseidon.log.jsonl` when `POSEIDON_LOG_JSON=1`, with independent buffering when `POSEIDON_OTLP_ENDPOINT` is set
-- `redact_sensitive(payload)`, `export_otlp_spans(events)`, `create_dashboard(output_path=None)`, `evaluate_policy(event, config)` — US-001 observability helpers (redaction, OTLP, dashboard, policies)
+- `log_event(event_type, **data)` — JSONL logging to `.poseidon/logs/poseidon.log.jsonl` when `POSEIDON_LOG_JSON=1`, with independent buffering when `POSEIDON_OTLP_ENDPOINT` is set; always emits `timestamp`, `event`, `schema_version: 1` and a UUIDv4 `event_id`, and never lets caller data override them
+- `validate_event(line)` — Parses one JSONL line and returns `True`/`False` without raising; accepts v1 and legacy v0 (only when `schema_version` is absent), unknown event types and unknown fields, and rejects non-canonical UUIDv4 ids or any present version other than integer `1`
+- `set_run_context(*, run_id, phase_id, attempt, spec_hash, executor, model, policy_version, parent_span_id)`, `clear_run_context()`, `flush_otlp_events()` — Thread-local run correlation and OTLP lifecycle; context fields override same-named per-call data
+- `redact_sensitive(payload)`, `export_otlp_spans(events)`, `create_dashboard(output_path=None)`, `evaluate_policy(event, config)`, `evaluate_policy_stage(event, config, *, stage="terminal")` — US-001/observability helpers (redaction, OTLP, dashboard, policies); the two-argument `evaluate_policy` keeps its signature and delegates to the terminal stage
 - `extract_usage(response)`, `build_run_metrics(...)`, `record_run_metrics(meter, metrics)`, `export_otlp_metrics(metrics, endpoint=None, timeout=5.0)` — US-005 usage extraction, pure run-metric construction, recording and best-effort one-shot export
 - 12 event types: `llm_call`, `llm_response`, `phase_end`, `error`, `phase_start`, `phase_retry`, `phase_resume`, `state_transition`, `artifact_written`, `policy_decision`, `fatal_error`, `human_override`
-- 15-field event schema: 9 base fields (`phase`, `executor`, `model`, `message_count`, `response_length`, `error`, `error_type`, `status`, `event`) plus 6 correlation fields (`run_id`, `phase_id`, `attempt`, `spec_hash`, `policy_version`, `parent_span_id`)
+- 15-field event schema: 9 base fields (`phase`, `executor`, `model`, `message_count`, `response_length`, `error`, `error_type`, `status`, `event`) plus 6 correlation fields (`run_id`, `phase_id`, `attempt`, `spec_hash`, `policy_version`, `parent_span_id`); every new line also carries the reserved envelope `schema_version: 1` and `event_id` (canonical lowercase UUIDv4), both generated by `log_event`. US-011 adds `stage`, `mode` and `enforced` to `policy_decision`; they are additive and `validate_event` treats them as opaque fields.
+- Policy stages: `policy_mode` is top-level (`observe` default, `enforce`); each rule's `stage` is `preflight` (default terminal). A `deny` is enforced only in `enforce` mode and only when it changes the outcome: always preflight, terminal only when the phase succeeded.
 - Canonical phase ids: `0`, `1a`, `1b`, `2`, `3`, `4` (aliases: `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`)
 - Exception classes for typed error handling
 - `configure_utf8_output()` — Call early on Windows
@@ -32,7 +35,7 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 
 ## Dependencies
 - Internal: None (leaf context)
-- External: enum, re, yaml, json, threading, time, pathlib, sys, os, dataclasses
+- External: enum, re, yaml, json, threading, time, uuid, pathlib, sys, os, dataclasses
 
 ## Persistence / State
 - `utils._LOG_FILE`, `_LOG_LOCK` — Process-global log-file cache and write lock
@@ -47,7 +50,9 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 ## Gotchas / Observed tech debt
 - `log_event` uses a process-global file cache with `threading.Lock` and thread-local run state; it is not process-safe
 - `POSEIDON_LOG_JSON=1` enables JSONL using the US-001 15-field schema; correlation fields are populated by the orchestrator (US-002)
-- US-001 certifies the opt-in observability helpers; OpenTelemetry is imported lazily only when `POSEIDON_OTLP_ENDPOINT` is set. US-002 integrates run correlation and the terminal OTLP flush; US-003 integrates the phase-1a dashboard hook and terminal policy evaluation into the core run path
+- US-010 certifies the versioned event contract: `log_event` always wins for `timestamp`, `event`, `schema_version` and `event_id`; legacy lines without `schema_version` remain valid v0; `validate_event` never raises and treats unknown fields as opaque
+- With `POSEIDON_LOG_JSON` unset, JSONL is not written; with an OTLP endpoint and run context, events go only to the thread-local OTLP buffer; with neither, `log_event` is a no-op
+- US-001 certifies the opt-in observability helpers; OpenTelemetry is imported lazily only when `POSEIDON_OTLP_ENDPOINT` is set. US-002 integrates run correlation and the terminal OTLP flush; US-003 integrates the phase-1a dashboard hook and terminal policy evaluation into the core run path; US-011 separates preflight/terminal stages and makes `deny` binding in `enforce` mode via `PolicyViolationError`
 - US-005 certifies independent metrics through `POSEIDON_OTLP_METRICS_ENDPOINT`: no metrics SDK import when unset, bounded labels (`phase_id`, `executor`, configured `model`, `status`, `policy_version`, `kind`), one direct export with observed result and a monotonic 5-second budget; `create_dashboard()` preserves the eight certified panel IDs/titles and queries Prometheus `_total`/histogram series
 - `find_fatal_error` markers are hardcoded English strings; provider-specific
 - `_litellm.py` is a proxy module for test patching (`poseidon.core.litellm.completion`)
@@ -55,4 +60,4 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 - **US-004 (certified):** the six phase kinds for auto-export are the exact keys of `PHASE_ALIASES` / `PHASE_KINDS_BY_PREFIX`: `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`; this context is the single source of truth — no new phase kind is added by the workspace story
 
 ## Last updated
-2026-12-08 (skill 0.1.0)
+2026-12-12 (skill 0.1.0)

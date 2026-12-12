@@ -50,6 +50,7 @@ class ConfigManager:
         "model_routing",
         "workspace",
         "policies",
+        "policy_mode",
     }
     _ROLE_KEYS = {"executor", "model", "runtime", "agent", "name_prefix", "herdr"}
     _HERDR_DEFAULTS = {
@@ -480,6 +481,11 @@ class ConfigManager:
                     f"workspace unknown keys: {sorted(unknown_ws)}"
                 )
 
+        if "policy_mode" in data and data["policy_mode"] not in ("observe", "enforce"):
+            raise ConfigValidationError(
+                "'policy_mode' must be 'observe' or 'enforce', "
+                f"got: {data['policy_mode']!r}"
+            )
         self._validate_policies(data)
 
         return data
@@ -498,10 +504,14 @@ class ConfigManager:
         for index, rule in enumerate(policies):
             if not isinstance(rule, dict):
                 raise ConfigValidationError(f"policies[{index}]: must be a mapping")
-            unknown_keys = set(rule) - {"id", "when", "action"}
+            unknown_keys = set(rule) - {"id", "when", "action", "stage"}
             if unknown_keys:
                 raise ConfigValidationError(
                     f"policies[{index}]: unknown keys: {sorted(unknown_keys)}"
+                )
+            if "stage" in rule and rule["stage"] not in ("preflight", "terminal"):
+                raise ConfigValidationError(
+                    f"policies[{index}].stage: must be 'preflight' or 'terminal'"
                 )
             for key in ("id", "when"):
                 value = rule.get(key)

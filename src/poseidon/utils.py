@@ -8,6 +8,7 @@ import re
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -132,6 +133,45 @@ def _get_log_file() -> Path | None:
         return None
 
 
+def validate_event(line: str) -> bool:
+    """Validate one JSONL event line against the v1 event contract.
+
+    Legacy lines without ``schema_version`` are accepted as v0 when they carry
+    ``event`` and ``timestamp``. Unknown fields are ignored and this function
+    never raises.
+    """
+    try:
+        event = json.loads(line)
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(event, dict):
+        return False
+
+    event_type = event.get("event")
+    if not isinstance(event_type, str) or not event_type:
+        return False
+
+    timestamp = event.get("timestamp")
+    if type(timestamp) not in (int, float):
+        return False
+
+    if "schema_version" not in event:
+        return True
+
+    version = event["schema_version"]
+    if type(version) is not int or version != 1:
+        return False
+
+    event_id = event.get("event_id")
+    if not isinstance(event_id, str):
+        return False
+    try:
+        parsed = uuid.UUID(event_id)
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return parsed.version == 4 and str(parsed) == event_id
+
+
 def log_event(event_type: str, **data: Any) -> None:
     """Write a structured event to JSONL and/or the active OTLP buffer.
 
@@ -157,9 +197,11 @@ def log_event(event_type: str, **data: Any) -> None:
     except Exception:
         safe_data = data  # Logging must never break the caller
     entry = {
-        "timestamp": time.time(),
         **safe_data,
+        "timestamp": time.time(),
         "event": event_type,
+        "schema_version": 1,
+        "event_id": str(uuid.uuid4()),
     }
 
     if should_buffer:
@@ -541,27 +583,33 @@ def _get_nested_value(obj: dict, path: str) -> Any:
 
 
 def evaluate_policy(event: dict, config: dict) -> dict | None:
-    """Evaluate YAML policies against an event.
+    """Evaluate YAML policies against an event with the terminal default."""
+    return evaluate_policy_stage(event, config, stage="terminal")
+
+
+def evaluate_policy_stage(
+    event: dict, config: dict, *, stage: str = "terminal"
+) -> dict | None:
+    """Evaluate YAML policies for one stage.
 
     The first matching rule wins. A policy_decision event with rule_id,
-    action (allow/deny) and evidence is logged for the matching rule.
-
-    Args:
-        event: The 15-field event dict.
-        config: Config dict with 'version' and 'policies' list.
-
-    Returns:
-        Dict with 'rule_id', 'action', 'evidence' if a rule matches; None otherwise.
+    action, evidence, stage, mode and enforced is logged for the match.
     """
-    version = config.get("version", "0.0.0")
-    policies = config.get("policies", [])
+    if stage not in ("preflight", "terminal"):
+        raise ValueError(f"Unsupported policy stage: '{stage}'.")
 
-    # Evaluation context: full 15-field event + config version. The when
-    # expression references the version via dot notation (config.yaml.version)
-    # or the short alias config_version (AC-7).
+    version = config.get("version", "0.0.0")
+    policies = config.get("policies", []) or []
+    mode = config.get("policy_mode") or "observe"
+
+    # Evaluation context: full event + config version. The when expression
+    # references the version via dot notation (config.yaml.version) or the
+    # short alias config_version (AC-7).
     context = {**event, "_config_version": version}
 
     for policy in policies:
+        if (policy.get("stage") or "terminal") != stage:
+            continue
         rule_id = policy.get("id")
         when = policy.get("when", "")
         action = policy.get("action")
@@ -578,15 +626,32 @@ def evaluate_policy(event: dict, config: dict) -> dict | None:
 
         if matches:
             evidence = _extract_referenced_fields(when, event, version)
+            enforced = (
+                mode == "enforce"
+                and action == "deny"
+                and (stage == "preflight" or event.get("status") != "error")
+            )
 
             result = {
                 "rule_id": rule_id,
                 "action": action,
                 "evidence": evidence,
+                "stage": stage,
+                "mode": mode,
+                "enforced": enforced,
             }
 
             # Log policy_decision event
-            log_event("policy_decision", **event, rule_id=rule_id, action=action, evidence=evidence)
+            log_event(
+                "policy_decision",
+                **event,
+                rule_id=rule_id,
+                action=action,
+                evidence=evidence,
+                stage=stage,
+                mode=mode,
+                enforced=enforced,
+            )
 
             return result
 
@@ -889,6 +954,7 @@ def export_otlp_spans(
 __all__ = [
     "get_working_dir",
     "log_event",
+    "validate_event",
     "redact_sensitive",
     "evaluate_policy",
     "create_dashboard",
