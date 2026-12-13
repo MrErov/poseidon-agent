@@ -4,7 +4,7 @@ import json
 import os
 import shutil
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, NoReturn
 
 import questionary
 import typer
@@ -14,6 +14,13 @@ from rich.markdown import Markdown
 from rich.markup import escape
 from rich.table import Table
 
+from poseidon.checks import (
+    CheckResult,
+    ChecksError,
+    checks_path_for_spec,
+    load_checks,
+    verify_checks,
+)
 from poseidon.config_manager import (
     ConfigError,
     ConfigManager,
@@ -106,6 +113,14 @@ models_app = typer.Typer(
     add_completion=False,
 )
 app.add_typer(models_app, name="models")
+
+# Checks command group
+checks_app = typer.Typer(
+    name="checks",
+    help="Verify declarative checks sidecars for specs.",
+    add_completion=False,
+)
+app.add_typer(checks_app, name="checks")
 
 
 @mcp_app.command("list")
@@ -1270,6 +1285,140 @@ def doctor_command(
         console.print(
             "[bold red]⚠️ Please fix the issues above before running Poseidon.[/bold red]"
         )
+        raise typer.Exit(code=1)
+
+
+def _checks_error(code: str, detail: str) -> NoReturn:
+    typer.echo(json.dumps({"ok": False, "error": code, "detail": detail}))
+    raise typer.Exit(code=2)
+
+
+def _read_manifest(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        _checks_error("manifest-invalid", f"cannot read manifest: {exc}")
+    if not isinstance(data, dict):
+        _checks_error("manifest-invalid", "manifest must be a JSON object")
+    if not isinstance(data.get("run_id"), str) or not data["run_id"]:
+        _checks_error("manifest-invalid", "manifest run_id must be a non-empty string")
+    event_count = data.get("event_count")
+    if (
+        isinstance(event_count, bool)
+        or not isinstance(event_count, int)
+        or event_count < 0
+    ):
+        _checks_error(
+            "manifest-invalid", "manifest event_count must be a non-negative integer"
+        )
+    return data
+
+
+def _journal_events(
+    run_id: str,
+) -> tuple[list[dict[str, Any]] | None, str | None]:
+    journal = get_working_dir() / ".poseidon" / "logs" / "poseidon.log.jsonl"
+    try:
+        lines = journal.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None, "journal missing"
+    events: list[dict[str, Any]] = []
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("run_id") == run_id:
+            events.append(event)
+    if not events:
+        return None, "no events for run_id"
+    return events, None
+
+
+def _merge_manifest_result(results: list[CheckResult], problem: str) -> None:
+    for index, result in enumerate(results):
+        if result.id == "manifest":
+            detail = f"{result.detail}; {problem}" if result.detail else problem
+            results[index] = CheckResult("manifest", False, detail)
+            return
+    results.append(CheckResult("manifest", False, problem))
+
+
+@checks_app.command("verify")
+def checks_verify(
+    spec: Annotated[Path, typer.Argument(help="Path to the .spec.md file.")],
+    manifest_path: Annotated[
+        Path | None,
+        typer.Option("--manifest", help="Run manifest JSON produced by a run."),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print machine-readable JSON on stdout."),
+    ] = False,
+) -> None:
+    """Verify the checks sidecar that is a sibling of a spec."""
+    _configure_utf8_output()
+
+    try:
+        checks_path = checks_path_for_spec(spec)
+    except ChecksError as exc:
+        _checks_error("checks-invalid", str(exc))
+
+    if not spec.is_file():
+        _checks_error("spec-missing", f"spec not found: {spec}")
+    try:
+        spec.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        _checks_error("spec-missing", f"spec not readable: {spec}")
+    if not checks_path.is_file():
+        _checks_error("checks-missing", f"checks file not found: {checks_path}")
+
+    try:
+        checks = load_checks(checks_path)
+    except ChecksError as exc:
+        _checks_error("checks-invalid", str(exc))
+
+    manifest: dict[str, Any] | None = None
+    events: list[dict[str, Any]] | None = None
+    journal_problem: str | None = None
+    if manifest_path is not None:
+        manifest = _read_manifest(manifest_path)
+        if manifest["event_count"] == 0:
+            events = []
+        else:
+            events, journal_problem = _journal_events(manifest["run_id"])
+
+    results = verify_checks(
+        checks,
+        root=get_working_dir(),
+        spec_path=spec,
+        manifest=manifest,
+        events=events,
+    )
+    if journal_problem is not None:
+        _merge_manifest_result(results, journal_problem)
+
+    passed = sum(1 for result in results if result.ok)
+    failed = len(results) - passed
+    if json_output:
+        payload = {
+            "ok": failed == 0,
+            "checks": [
+                {"id": result.id, "ok": result.ok, "detail": result.detail}
+                for result in results
+            ],
+            "passed": passed,
+            "failed": failed,
+        }
+        typer.echo(json.dumps(payload))
+    else:
+        for result in results:
+            if result.ok:
+                typer.echo(f"PASS {result.id}")
+            else:
+                typer.echo(f"FAIL {result.id}: {result.detail}")
+        typer.echo(f"checks={len(results)} passed={passed} failed={failed}")
+    if failed:
         raise typer.Exit(code=1)
 
 

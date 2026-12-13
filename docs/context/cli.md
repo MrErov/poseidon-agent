@@ -4,7 +4,7 @@
 Typer-based command-line interface exposing Poseidon's phase orchestration, configuration, MCP management, model inspection, and environment diagnostics.
 
 ## Responsibilities
-- Parse CLI arguments and subcommands (`run`, `status`, `demo`, `tui`, `doctor`, `config`, `mcp`, `models`, `workspace`, `clean`)
+- Parse CLI arguments and subcommands (`run`, `status`, `demo`, `tui`, `doctor`, `config`, `mcp`, `models`, `checks`, `workspace`, `clean`)
 - `workspace init|export|check` for the opt-in ICM/Obsidian mirror (US-004, certified)
 - Resolve execution config via ConfigManager (CLI > role > phase role > default precedence)
 - Launch PhaseRunner with resolved executor, model, phase, spec, and context
@@ -14,6 +14,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - **US-006 (certified): enriched read-only status** — `status.py` collects recorded spec status, current+archived audit counts, safely confined drift verdicts and observability flags; no writes, network, model/core/OTel imports or endpoint disclosure
 - **US-007 (certified): extended offline doctor** — `doctor.py` validates executor binary overrides, LiteLLM/OTel package availability, OTLP URL syntax and workspace permissions without imports, executions, network probes or writes
 - **US-008 (certified): OpenCode model catalog check** — `model_catalog.py` collects OpenCode-bound role/Herdr/agent model references and compares them with one `opencode models` call; read-only, no model execution, no writes and no stderr/environment disclosure
+- **US-013 (certified): declarative checks sidecar** — `checks verify` loads the sibling `.checks.yaml`, wires the US-012 manifest and filtered journal events, and reports PASS/FAIL; read-only, no command execution, no core/LLM/OTel imports beyond the package initializer
 
 ## Public interface
 - `poseidon` — Typer app entry point (`src/poseidon/main.py:app`)
@@ -27,6 +28,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `poseidon mcp list|sync` — MCP registry management
 - `poseidon models list` — Show model routing per role
 - `poseidon models check [--json] [--agents-dir PATH]` — Validate OpenCode role, Herdr and agent model references against `opencode models`; exit 0 all valid, 1 findings, 2 catalog/config error (US-008)
+- `poseidon checks verify <spec> [--manifest PATH] [--json]` — Verify the sibling `.checks.yaml`; exit 0 all pass, 1 findings (including `manifest not provided` or journal problems), 2 invalid input (`spec-missing`, `checks-missing`, `checks-invalid`, `manifest-invalid`) (US-013)
 - `poseidon workspace init|export [--force]|check` — Manage the opt-in ICM/Obsidian mirror (US-004)
 
 ## Dependencies
@@ -47,13 +49,14 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - Run: `poseidon --help` or `uv run poseidon --help`
 
 ## Gotchas / Observed tech debt
-- 1177 lines in single file; command handlers mixed with wizard logic
+- 1426 lines in single file; command handlers mixed with wizard logic
 - `_wizard_defaults`, `_prompt_executor`, `_bind_roles_to_executor` are internal helpers not tested in isolation
 - Herdr resume path (`--resume`) only works for `herdr` and `api` executors
 - `config.yaml` path resolution uses `get_working_dir()` which behaves differently in PyInstaller frozen mode
 - `status.py` reads recorded metadata only: drift report paths are confined to the resolved workspace before reading (`invalid-path` on absolute/traversal/symlink escapes); it never imports `poseidon.core`, `litellm` or OpenTelemetry
 - `doctor.py` uses `find_spec("litellm")` and OTel distribution metadata only, injects `shutil.which` from `main.py` for mock compatibility, and never imports, executes or contacts integrations
 - `model_catalog.py` runs only `opencode models` (30 s timeout, argv, no shell), strips one `#variant` suffix for matching only, and never imports `poseidon.core`, LiteLLM or PhaseRunner
+- `checks verify` validates the spec name before existence (`checks-invalid` wins for a non-`.spec.md` name), always emits JSON for exit-2 input errors, and adds at most one `manifest` result for journal problems (`journal missing` / `no events for run_id`); `event_count == 0` skips the journal entirely
 
 ## Last updated
-2026-12-09 (skill 0.1.0)
+2026-12-12 (skill 0.1.0)
