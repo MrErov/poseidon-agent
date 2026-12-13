@@ -754,6 +754,20 @@ def run_phase(
             help="Allow another Goldfish audit after the round limit.",
         ),
     ] = False,
+    approved_by: Annotated[
+        str | None,
+        typer.Option(
+            "--approved-by",
+            help="Navigator authorizing a Goldfish audit-limit override.",
+        ),
+    ] = None,
+    override_reason: Annotated[
+        str | None,
+        typer.Option(
+            "--override-reason",
+            help="Reason recorded for a Goldfish audit-limit override.",
+        ),
+    ] = None,
 ) -> None:
     """Execute a phase through LiteLLM or a local CLI."""
     # Imported here so unrelated commands do not pay litellm's startup cost.
@@ -810,6 +824,8 @@ def run_phase(
                     herdr_agent=selected_herdr_agent,
                     resume_session=resume,
                     force=force,
+                    approved_by=approved_by,
+                    override_reason=override_reason,
                 )
                 return
             else:
@@ -826,6 +842,8 @@ def run_phase(
             executor=executor,
             herdr_agent=selected_herdr_agent,
             force=force,
+            approved_by=approved_by,
+            override_reason=override_reason,
         )
     except GateError as exc:
         error_console.print(str(exc), style="bold red", markup=False)

@@ -15,10 +15,11 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - **US-007 (certified): extended offline doctor** — `doctor.py` validates executor binary overrides, LiteLLM/OTel package availability, OTLP URL syntax and workspace permissions without imports, executions, network probes or writes
 - **US-008 (certified): OpenCode model catalog check** — `model_catalog.py` collects OpenCode-bound role/Herdr/agent model references and compares them with one `opencode models` call; read-only, no model execution, no writes and no stderr/environment disclosure
 - **US-013 (certified): declarative checks sidecar** — `checks verify` loads the sibling `.checks.yaml`, wires the US-012 manifest and filtered journal events, and reports PASS/FAIL; read-only, no command execution, no core/LLM/OTel imports beyond the package initializer
+- **US-014 (certified): Goldfish override provenance flags** — `run --force --approved-by NAME [--override-reason TEXT]` forwards the Navigator identity/reason to `PhaseRunner.run` in both normal and API `--resume` paths; at the audit limit a missing/blank actor or provided blank reason fails closed through the existing `PoseidonError` exit-1 handler
 
 ## Public interface
 - `poseidon` — Typer app entry point (`src/poseidon/main.py:app`)
-- `poseidon run` — Execute a phase (core user-facing command); `--force` allows another Goldfish round after the 3-round limit
+- `poseidon run` — Execute a phase (core user-facing command); `--force` allows another Goldfish round after the 3-round limit and then requires `--approved-by NAME`; `--override-reason TEXT` is optional and defaults to `audit limit override` (US-014)
 - `poseidon status` — Show phases, default role, spec `status · audits=N/3 · drift=verdict`, and `jsonl/traces/metrics` flags without endpoint values (US-006)
 - `poseidon demo` — Offline walkthrough ending with blocked gate
 - `poseidon tui` — Launch Textual interactive interface
@@ -49,7 +50,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - Run: `poseidon --help` or `uv run poseidon --help`
 
 ## Gotchas / Observed tech debt
-- 1426 lines in single file; command handlers mixed with wizard logic
+- 1444 lines in single file; command handlers mixed with wizard logic
 - `_wizard_defaults`, `_prompt_executor`, `_bind_roles_to_executor` are internal helpers not tested in isolation
 - Herdr resume path (`--resume`) only works for `herdr` and `api` executors
 - `config.yaml` path resolution uses `get_working_dir()` which behaves differently in PyInstaller frozen mode
@@ -59,4 +60,4 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `checks verify` validates the spec name before existence (`checks-invalid` wins for a non-`.spec.md` name), always emits JSON for exit-2 input errors, and adds at most one `manifest` result for journal problems (`journal missing` / `no events for run_id`); `event_count == 0` skips the journal entirely
 
 ## Last updated
-2026-12-12 (skill 0.1.0)
+2026-12-13 (skill 0.1.0)

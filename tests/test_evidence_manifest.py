@@ -50,6 +50,7 @@ _FIELDS = {
     "event_count",
     "events_hash",
     "created_at",
+    "human_override",
 }
 
 
@@ -182,6 +183,7 @@ def test_t1_builder_is_pure_and_exact() -> None:
     assert manifest["status"] == "success"
     assert manifest["error_type"] is None
     assert manifest["created_at"] == "2026-12-12T00:00:00Z"
+    assert manifest["human_override"] is None
     assert "parent_span_id" not in manifest
     assert "spec_hash" not in manifest or manifest["spec_hash"] != "abcdef123456"
 

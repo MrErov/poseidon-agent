@@ -16,12 +16,13 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - **US-002 (certified): run correlation and OTLP flush** — `run()` computes the six correlation fields plus resolved executor/model, sets a thread-local context before `phase_start`, and flushes the run's buffered events in `finally`; `log_event` merges that context into every event, and export failures never change the phase result
 - **US-005 (certified): real run metrics** — monotonic duration starts before run-context construction; terminal order is terminal policy decision → possible outcome override → pure metrics build/one-shot export → trace flush → evidence manifest write → context cleanup → notification → deferred `PolicyViolationError`, with independent 5-second budgets. `human_override_reason="audit_limit"` is set only for an actual `--force` bypass of the Goldfish round limit, never for every forced run.
 - **US-012 (certified): run evidence manifest** — after the best-effort trace flush and before cleanup/notify, `run()` snapshots the JSONL chain, hashes the input spec, effective config and saved artifact, and writes `.poseidon/evidence/<run_id>.json`; the builder is pure, the writer is atomic, and any failure logs one `error` mentioning the evidence manifest without changing the result, artifact or exit code. `spec_input_hash` is captured before phase execution (null for 1a/0); `spec_hash`/`artifact_hash` are captured at manifest time.
+- **US-014 (certified): human decision provenance** — `_check_audit_limit` requires a non-blank `approved_by` for an actual `--force` bypass and rejects a provided blank reason before execution; it builds one 8-key override from the captured `spec_input_hash`, emits `human_override` after `phase_start` and before `llm_call`, and passes the same dict to the terminal manifest. Below the limit or without `--force` no provenance is created; `human_override_reason="audit_limit"` and the metrics counter remain limited to the actual bypass.
 - **US-004 (certified): auto-export hook** — after `_update_spec_metadata` completes for phase kinds `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`, if `workspace.auto: true` and `workspace.export != none`, run `workspace export` (not `check`); reads final frontmatter values after `_update_spec_metadata` so manifest `goldfish_audit`/`drift_report` reflect post-transition state; failure emits `log_event("error", error="workspace export failed", error_type="workspace_export", phase=<phase>)` and does not affect phase result or artifact
 - **US-009 (certified): terminal notifications** — the last step of `run()`'s terminal `finally`, after US-003 policy → US-005 metrics → US-002 trace flush → cleanup, calls `notify_run_end()` once with the local run context; channels are opt-in via `POSEIDON_NOTIFY_DESKTOP=1` and nonempty `POSEIDON_NOTIFY_WEBHOOK_URL`, desktop uses native argv per platform and webhook one JSON POST (5 s, no retries); channel failures are isolated and sanitized and never change the phase result, artifact or exit code; validation before a run starts sends nothing
 
 ## Public interface
 - `PhaseRunner.__init__` — Accepts optional console, delegator, herdr_delegator, model_router, model_routing
-- `PhaseRunner.run(phase, spec_path, model_name, context_path, executor, herdr_agent, cancel_event, resume_session)` — Main entry point; returns generated content
+- `PhaseRunner.run(phase, spec_path, model_name, context_path, executor, herdr_agent, cancel_event, resume_session, force=False, approved_by=None, override_reason=None)` — Main entry point; returns generated content. `force` bypasses the Goldfish audit-round limit for phase 1b only and then requires a non-blank `approved_by`; `override_reason` defaults to `audit limit override`.
 - `PhaseRunner._save_session` / `_load_session` — API session persistence
 - `PhaseRunner._save_artifact` — Atomic artifact write
 - `PhaseRunner._update_spec_metadata` — Spec status transition + report linking
@@ -45,7 +46,8 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - Run: Via `poseidon run` CLI command
 
 ## Gotchas / Observed tech debt
-- 620 lines; single `run()` method handles 6 phase kinds (`context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`) with branching logic
+- Goldfish limit: `core.py` defines `MAX_AUDIT_ROUNDS = 3` (module constant, not configurable). `_check_audit_limit` counts existing `specs/<base>.audit.*.md`; at/over the limit it raises `InputValidationError` unless `force=True` and `approved_by` is non-blank, which sets `human_override_reason="audit_limit"`, emits the US-014 event and stores the manifest object for that actual bypass only.
+- 1155 lines; single `run()` method handles 6 phase kinds (`context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`) with branching logic
 - Phase kind resolution via `_phase_kind()` uses filename prefix mapping and string matching
 - Artifact path determination (`_artifact_path`) couples to spec naming convention
 - Session resume for API executor saves full message history; no size limit
@@ -53,4 +55,4 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - **US-004 auto-export hook (certified):** adds a new integration point after `_update_spec_metadata`; requires `workspace` config from `ConfigManager`; auto-export runs `export` only (not `check`) and reads spec frontmatter after metadata transition so manifest reflects final `goldfish_audit`/`drift_report`; failure is logged via `log_event` but does not change phase outcome
 
 ## Last updated
-2026-12-09 (skill 0.1.0)
+2026-12-13 (skill 0.1.0)

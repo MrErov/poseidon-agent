@@ -232,7 +232,7 @@ class TestPhaseRunnerMetrics:
         exported = Mock(return_value=True)
 
         with patch("poseidon.core.export_otlp_metrics", exported):
-            _run_success(runner, spec_file, force=True)
+            _run_success(runner, spec_file, force=True, approved_by="Navigator")
 
         run_metrics = exported.call_args.args[0]
         assert run_metrics.counters[metrics.HUMAN_OVERRIDES] == 1

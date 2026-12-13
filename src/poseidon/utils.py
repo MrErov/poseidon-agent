@@ -189,12 +189,19 @@ def log_event(event_type: str, **data: Any) -> None:
     """Write a structured event to JSONL and/or the active OTLP buffer.
 
     The six correlation fields plus executor/model come from the active run
-    context and win over per-call values. JSONL and OTLP are independent
-    sinks: a failure in one never prevents the other.
+    context and win over per-call values. The internal ``_preserve_event_data``
+    flag reverses that merge for the US-014 override (its full ``spec_hash``
+    must not become the short correlation hash); envelope fields still win.
+    JSONL and OTLP are independent sinks: a failure in one never prevents the
+    other.
     """
     context = _STATE.context
+    preserve_event_data = data.pop("_preserve_event_data", False)
     if context is not None:
-        data.update(context)
+        if preserve_event_data:
+            data = {**context, **data}
+        else:
+            data.update(context)
 
     log_enabled = _is_log_enabled()
     should_buffer = (

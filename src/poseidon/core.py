@@ -18,7 +18,12 @@ from rich.markdown import Markdown
 from poseidon._litellm import litellm  # noqa: F401 - re-exported for tests
 from poseidon.config_manager import ConfigManager
 from poseidon.delegator import LocalCLIDelegator
-from poseidon.evidence import build_run_manifest, hash_file, write_run_manifest
+from poseidon.evidence import (
+    build_human_override,
+    build_run_manifest,
+    hash_file,
+    write_run_manifest,
+)
 from poseidon.exceptions import (
     ArtifactSaveError,
     CompletionError,  # noqa: F401 - re-exported for backward compatibility
@@ -59,6 +64,7 @@ from poseidon.utils import (
 )
 
 MAX_AUDIT_ROUNDS = 3
+_DEFAULT_OVERRIDE_REASON = "audit limit override"
 
 
 class PhaseRunner:
@@ -150,6 +156,8 @@ class PhaseRunner:
         cancel_event: threading.Event | None = None,
         resume_session: str | None = None,
         force: bool = False,
+        approved_by: str | None = None,
+        override_reason: str | None = None,
     ) -> str:
         """Validate and run a phase with run correlation and an OTLP flush."""
         executor = executor.strip().lower()
@@ -176,6 +184,7 @@ class PhaseRunner:
         self._last_response_length = 0
         self._last_artifact_path: Path | None = None
         self._human_override_reason: str | None = None
+        self._human_override: dict[str, Any] | None = None
         spec_input_hash = self._spec_input_hash(phase, spec_path, working_dir)
         config_file = ConfigManager().config_path
         config_abs = config_file if config_file.is_absolute() else working_dir / config_file
@@ -239,6 +248,9 @@ class PhaseRunner:
                 cancel_event,
                 resume_session,
                 force,
+                approved_by,
+                override_reason,
+                spec_input_hash,
             )
             outcome["status"] = "success"
             return result
@@ -485,6 +497,7 @@ class PhaseRunner:
                 ),
                 event_count=event_count,
                 events_hash=events_hash,
+                human_override=self._human_override,
             )
             write_run_manifest(
                 manifest, evidence_dir=working_dir / ".poseidon" / "evidence"
@@ -508,6 +521,9 @@ class PhaseRunner:
         cancel_event: threading.Event | None = None,
         resume_session: str | None = None,
         force: bool = False,
+        approved_by: str | None = None,
+        override_reason: str | None = None,
+        spec_input_hash: str | None = None,
     ) -> str:
         """Execute a phase after validation and run-context setup."""
         log_event(
@@ -525,7 +541,13 @@ class PhaseRunner:
         context_file = Path(context_path) if context_path else None
 
         if phase_kind == "goldfish":
-            self._check_audit_limit(spec_file, force)
+            self._check_audit_limit(
+                spec_file,
+                force,
+                approved_by,
+                override_reason,
+                spec_input_hash,
+            )
 
         # Validate gates using the resolved phase_kind
         if phase_kind == "tdd":
@@ -911,22 +933,72 @@ class PhaseRunner:
         drift_number = self._next_drift_number(specs_dir, spec_name)
         return specs_dir / f"{spec_name}.drift.{drift_number}.md"
 
-    def _check_audit_limit(self, spec_file: Path | None, force: bool) -> None:
+    def _check_audit_limit(
+        self,
+        spec_file: Path | None,
+        force: bool,
+        approved_by: str | None = None,
+        override_reason: str | None = None,
+        spec_input_hash: str | None = None,
+    ) -> None:
         if spec_file is None:
             return
         spec_name = self._spec_name(spec_file, None)
         if spec_name is None:
             return
-        if self._audit_round_count(spec_name) >= MAX_AUDIT_ROUNDS:
-            if force:
-                # Count only an actual bypass, not every forced Goldfish run.
-                self._human_override_reason = "audit_limit"
-                return
+        audit_rounds = self._audit_round_count(spec_name)
+        if audit_rounds < MAX_AUDIT_ROUNDS:
+            return
+
+        message_prefix = (
+            f"Goldfish audit limit reached ({MAX_AUDIT_ROUNDS} rounds for "
+            f"{spec_name})."
+        )
+        if not force:
             raise InputValidationError(
-                f"Goldfish audit limit reached ({MAX_AUDIT_ROUNDS} rounds for "
-                f"{spec_name}). Review the spec or rerun with --force after a "
-                "Navigator override."
+                f"{message_prefix} Rerun with --force and --approved-by NAME "
+                "after a Navigator override."
             )
+
+        actor = (approved_by or "").strip()
+        if not actor:
+            raise InputValidationError(
+                f"{message_prefix} --force requires --approved-by NAME."
+            )
+        if override_reason is not None and not override_reason.strip():
+            raise InputValidationError(
+                f"{message_prefix} --override-reason must not be blank."
+            )
+        if spec_input_hash is None:
+            raise InputValidationError(
+                f"{message_prefix} --force requires a readable spec input hash."
+            )
+
+        reason = (
+            override_reason.strip()
+            if override_reason is not None
+            else _DEFAULT_OVERRIDE_REASON
+        )
+        spec_manifest_path = self._relative_posix(
+            spec_file, get_working_dir().resolve()
+        )
+        try:
+            override = build_human_override(
+                actor=actor,
+                reason=reason,
+                spec_path=spec_manifest_path,
+                spec_hash=spec_input_hash,
+                audit_rounds=audit_rounds,
+                limit=MAX_AUDIT_ROUNDS,
+            )
+        except ValueError as exc:
+            raise InputValidationError(str(exc)) from None
+        self._human_override = override
+        # Count only an actual bypass, not every forced Goldfish run.
+        self._human_override_reason = "audit_limit"
+        # The run context also has a short spec_hash; the provenance hash must
+        # remain the full US-012 spec_input_hash.
+        log_event("human_override", _preserve_event_data=True, **override)
 
     @staticmethod
     def _audit_round_count(spec_name: str) -> int:

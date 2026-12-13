@@ -173,7 +173,14 @@ def test_goldfish_force_allows_a_fourth_round_and_archives_older_ones(
         "poseidon.core.litellm.completion",
         return_value=_response("## Cuarta auditoría"),
     ):
-        runner.run("1b", str(spec_file), "modelo", force=True)
+        runner.run(
+            "1b",
+            str(spec_file),
+            "modelo",
+            force=True,
+            approved_by="Navigator",
+            override_reason="fourth audit authorized",
+        )
 
     assert (specs_dir / "US-001.audit.4.md").read_text(encoding="utf-8") == (
         "## Cuarta auditoría"

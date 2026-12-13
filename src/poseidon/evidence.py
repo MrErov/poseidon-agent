@@ -30,6 +30,18 @@ _REQUIRED_CONTEXT = (
 
 _OPTIONAL_PATHS = ("spec_path", "config_path", "artifact_path")
 _OPTIONAL_HASHES = ("spec_input_hash", "spec_hash", "config_hash", "artifact_hash")
+_OVERRIDE_KEYS = (
+    "decision",
+    "actor",
+    "reason",
+    "spec_path",
+    "spec_hash",
+    "audit_rounds",
+    "limit",
+    "created_at",
+)
+_TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 
 
 def hash_file(path: str | Path | None) -> str | None:
@@ -90,6 +102,104 @@ def _optional(value: Any, name: str, expected: type) -> None:
         raise ValueError(f"invalid type for {name}")
 
 
+def _override_field_problem(values: dict[str, Any]) -> str | None:
+    """Return the first invalid override field in contractual order."""
+    if values.get("decision") != "override_audit_limit":
+        return "decision"
+    for name in ("actor", "reason"):
+        value = values.get(name)
+        if not isinstance(value, str) or not value.strip():
+            return name
+
+    spec_path = values.get("spec_path")
+    if (
+        not isinstance(spec_path, str)
+        or not spec_path
+        or spec_path.startswith("/")
+        or "\\" in spec_path
+        or _DRIVE_RE.match(spec_path)
+        or ".." in spec_path.split("/")
+    ):
+        return "spec_path"
+    spec_hash = values.get("spec_hash")
+    if not isinstance(spec_hash, str) or not _HEX64_RE.fullmatch(spec_hash):
+        return "spec_hash"
+
+    audit_rounds = values.get("audit_rounds")
+    if type(audit_rounds) is not int or audit_rounds < 0:
+        return "audit_rounds"
+    limit = values.get("limit")
+    if type(limit) is not int or limit <= 0:
+        return "limit"
+    if audit_rounds < limit:
+        return "audit_rounds"
+
+    created_at = values.get("created_at")
+    if not isinstance(created_at, str) or not _TIMESTAMP_RE.fullmatch(created_at):
+        return "created_at"
+    try:
+        datetime.strptime(created_at, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return "created_at"
+    return None
+
+
+def build_human_override(
+    *,
+    actor: str,
+    reason: str,
+    spec_path: str,
+    spec_hash: str,
+    audit_rounds: int,
+    limit: int,
+    created_at: str | None = None,
+) -> dict[str, Any]:
+    """Build a validated provenance record for one audit-limit bypass."""
+    if created_at is None:
+        created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    values = {
+        "decision": "override_audit_limit",
+        "actor": actor.strip() if isinstance(actor, str) else actor,
+        "reason": reason.strip() if isinstance(reason, str) else reason,
+        "spec_path": spec_path,
+        "spec_hash": spec_hash,
+        "audit_rounds": audit_rounds,
+        "limit": limit,
+        "created_at": created_at,
+    }
+    field = _override_field_problem(values)
+    if field is not None:
+        raise ValueError(f"invalid human_override field: {field}")
+    return values
+
+
+def _human_override_problem(manifest: dict[str, Any]) -> str | None:
+    """Return one deterministic provenance problem, or ``None`` when valid."""
+    if "human_override" not in manifest or manifest["human_override"] is None:
+        return None
+    override = manifest["human_override"]
+    if not isinstance(override, dict):
+        return "human_override: must be an object or null"
+    if set(override) - set(_OVERRIDE_KEYS):
+        return "human_override: unexpected fields"
+    for key in _OVERRIDE_KEYS:
+        if key not in override:
+            return f"human_override: invalid {key}"
+    field = _override_field_problem(override)
+    if field is not None:
+        return f"human_override: invalid {field}"
+    if manifest.get("phase_id") != "1b":
+        return "human_override: requires phase_id 1b"
+    spec_input_hash = manifest.get("spec_input_hash")
+    if not isinstance(spec_input_hash, str) or not _HEX64_RE.fullmatch(spec_input_hash):
+        return "human_override: requires spec_input_hash"
+    if override["spec_path"] != manifest.get("spec_path"):
+        return "human_override: spec_path mismatch"
+    if override["spec_hash"] != spec_input_hash:
+        return "human_override: spec_hash mismatch"
+    return None
+
+
 def build_run_manifest(
     *,
     phase: str,
@@ -105,6 +215,7 @@ def build_run_manifest(
     event_count: int,
     events_hash: str,
     created_at: str | None = None,
+    human_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a pure schema-v1 manifest from explicit, already-hashed inputs."""
     _require_context(run_context)
@@ -131,6 +242,7 @@ def build_run_manifest(
         raise ValueError("invalid type for event_count")
     _require_str("events_hash", events_hash)
     _optional(created_at, "created_at", str)
+    _optional(human_override, "human_override", dict)
 
     if created_at is None:
         created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -158,6 +270,7 @@ def build_run_manifest(
         "event_count": event_count,
         "events_hash": events_hash,
         "created_at": created_at,
+        "human_override": human_override,
     }
 
 
@@ -263,6 +376,9 @@ def verify_run_manifest(
         problem = _structural_problem(manifest)
         if problem is not None:
             return _invalid(problem)
+        override_problem = _human_override_problem(manifest)
+        if override_problem is not None:
+            return [override_problem]
 
         problems: list[str] = []
         base = Path(root)
@@ -299,6 +415,7 @@ def verify_run_manifest(
 
 
 __all__ = [
+    "build_human_override",
     "build_run_manifest",
     "hash_event_chain",
     "hash_file",
