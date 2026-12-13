@@ -7,6 +7,7 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 - **types.py**: SpecStatus enum, VALID_TRANSITIONS, phase patterns, aliases, kind mappings, frontmatter splitting
 - **utils.py**: `get_working_dir()` (handles PyInstaller frozen mode), structured JSONL logging and run-scoped OTLP buffering via `log_event`, plus the US-001 observability helpers (`redact_sensitive`, `export_otlp_spans`, `create_dashboard`, `evaluate_policy`); error events use `log_event("error", error=<message>, error_type=<type>, phase=<phase>)`, where the positional event type wins over any `event` key in the data payload; US-010 adds the v1 envelope (`schema_version`, `event_id`) and the public `validate_event`; US-011 adds `evaluate_policy_stage(event, config, *, stage)` and keeps `evaluate_policy` as the terminal default
 - **metrics.py**: centralized OTel instrument names, LiteLLM usage extraction, pure `RunMetrics` builder, meter recording and one-shot result-aware OTLP metric export (US-005); no top-level OpenTelemetry imports
+- **evidence.py**: pure SHA-256 hashing, ordered event-chain recurrence, schema-v1 manifest builder, atomic writer and non-raising verifier (US-012); `core.py` is its only consumer and `shared_kernel` gains no outbound context dependency
 - **exceptions.py**: Exception hierarchy (PoseidonError, InputValidationError, GateError, PolicyViolationError, CompletionError, ArtifactSaveError, IllegalTransitionError, ConfigError, ConfigValidationError, DelegationError)
 - **console.py**: `configure_utf8_output()` for Windows legacy console UTF-8 reconfiguration
 - **failures.py**: `DEFAULT_FATAL_MARKERS` tuple, `strip_ansi()`, `find_fatal_error()` for detecting unrecoverable provider failures
@@ -21,7 +22,8 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 - `get_working_dir()` — Returns workspace Path (handles frozen binary)
 - `log_event(event_type, **data)` — JSONL logging to `.poseidon/logs/poseidon.log.jsonl` when `POSEIDON_LOG_JSON=1`, with independent buffering when `POSEIDON_OTLP_ENDPOINT` is set; always emits `timestamp`, `event`, `schema_version: 1` and a UUIDv4 `event_id`, and never lets caller data override them
 - `validate_event(line)` — Parses one JSONL line and returns `True`/`False` without raising; accepts v1 and legacy v0 (only when `schema_version` is absent), unknown event types and unknown fields, and rejects non-canonical UUIDv4 ids or any present version other than integer `1`
-- `set_run_context(*, run_id, phase_id, attempt, spec_hash, executor, model, policy_version, parent_span_id)`, `clear_run_context()`, `flush_otlp_events()` — Thread-local run correlation and OTLP lifecycle; context fields override same-named per-call data
+- `set_run_context(*, run_id, phase_id, attempt, spec_hash, executor, model, policy_version, parent_span_id)`, `clear_run_context()`, `event_chain_snapshot()`, `flush_otlp_events()` — Thread-local run correlation, JSONL event-chain snapshot `(count, head)`, and OTLP lifecycle; context fields override same-named per-call data, and both chain and context reset on `clear_run_context()`
+- `hash_file(path)`, `hash_event_chain(events)`, `build_run_manifest(...)`, `write_run_manifest(manifest, evidence_dir=None)`, `verify_run_manifest(manifest, *, root, events=None)` — US-012 evidence API: streaming SHA-256 that never raises, ordered chain recurrence (`sha256(prev_head + canonical)`), pure 22-field schema-v1 builder, atomic `<run_id>.json` writer and non-raising verifier
 - `redact_sensitive(payload)`, `export_otlp_spans(events)`, `create_dashboard(output_path=None)`, `evaluate_policy(event, config)`, `evaluate_policy_stage(event, config, *, stage="terminal")` — US-001/observability helpers (redaction, OTLP, dashboard, policies); the two-argument `evaluate_policy` keeps its signature and delegates to the terminal stage
 - `extract_usage(response)`, `build_run_metrics(...)`, `record_run_metrics(meter, metrics)`, `export_otlp_metrics(metrics, endpoint=None, timeout=5.0)` — US-005 usage extraction, pure run-metric construction, recording and best-effort one-shot export
 - 12 event types: `llm_call`, `llm_response`, `phase_end`, `error`, `phase_start`, `phase_retry`, `phase_resume`, `state_transition`, `artifact_written`, `policy_decision`, `fatal_error`, `human_override`
@@ -39,8 +41,9 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 
 ## Persistence / State
 - `utils._LOG_FILE`, `_LOG_LOCK` — Process-global log-file cache and write lock
-- `utils._STATE` — Thread-local run context, OTLP buffer and flush guard
+- `utils._STATE` — Thread-local run context, OTLP buffer, flush guard and JSONL event-chain `(count, head)`
 - `utils._get_log_file()` creates `.poseidon/logs/` directory on first use
+- Evidence manifests are written by the orchestrator to `.poseidon/evidence/<run_id>.json`
 
 ## Commands
 - Build: N/A (library modules)
@@ -54,6 +57,7 @@ Shared types, utilities, exceptions, logging, and constants used by two or more 
 - With `POSEIDON_LOG_JSON` unset, JSONL is not written; with an OTLP endpoint and run context, events go only to the thread-local OTLP buffer; with neither, `log_event` is a no-op
 - US-001 certifies the opt-in observability helpers; OpenTelemetry is imported lazily only when `POSEIDON_OTLP_ENDPOINT` is set. US-002 integrates run correlation and the terminal OTLP flush; US-003 integrates the phase-1a dashboard hook and terminal policy evaluation into the core run path; US-011 separates preflight/terminal stages and makes `deny` binding in `enforce` mode via `PolicyViolationError`
 - US-005 certifies independent metrics through `POSEIDON_OTLP_METRICS_ENDPOINT`: no metrics SDK import when unset, bounded labels (`phase_id`, `executor`, configured `model`, `status`, `policy_version`, `kind`), one direct export with observed result and a monotonic 5-second budget; `create_dashboard()` preserves the eight certified panel IDs/titles and queries Prometheus `_total`/histogram series
+- US-012 certifies the tamper-evident chain: it advances only after a successful JSONL append inside `_LOG_LOCK`, so with JSONL disabled it stays `(0, 64 zeros)` even when OTLP is active; `log_event` still emits unchanged events/envelopes, and `verify_run_manifest` never raises
 - `find_fatal_error` markers are hardcoded English strings; provider-specific
 - `_litellm.py` is a proxy module for test patching (`poseidon.core.litellm.completion`)
 - `get_working_dir()` behaves differently in PyInstaller (`sys.executable.parent`) vs script (`Path.cwd()`)

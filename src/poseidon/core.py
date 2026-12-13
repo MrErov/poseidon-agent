@@ -18,6 +18,7 @@ from rich.markdown import Markdown
 from poseidon._litellm import litellm  # noqa: F401 - re-exported for tests
 from poseidon.config_manager import ConfigManager
 from poseidon.delegator import LocalCLIDelegator
+from poseidon.evidence import build_run_manifest, hash_file, write_run_manifest
 from poseidon.exceptions import (
     ArtifactSaveError,
     CompletionError,  # noqa: F401 - re-exported for backward compatibility
@@ -50,6 +51,7 @@ from poseidon.utils import (
     create_dashboard,
     evaluate_policy,
     evaluate_policy_stage,
+    event_chain_snapshot,
     flush_otlp_events,
     get_working_dir,
     log_event,
@@ -165,13 +167,24 @@ class PhaseRunner:
             raise InputValidationError("Execution cancelled before start.")
 
         run_started = time.monotonic()
+        working_dir = get_working_dir().resolve()
         run_context = self._build_run_context(
             phase, spec_path, model_name, executor, resume_session
         )
         set_run_context(**run_context)
         self._last_message_count = 0
         self._last_response_length = 0
+        self._last_artifact_path: Path | None = None
         self._human_override_reason: str | None = None
+        spec_input_hash = self._spec_input_hash(phase, spec_path, working_dir)
+        config_file = ConfigManager().config_path
+        config_abs = config_file if config_file.is_absolute() else working_dir / config_file
+        config_hash = hash_file(config_abs)
+        config_manifest_path = (
+            self._relative_posix(config_abs, working_dir)
+            if config_hash is not None
+            else None
+        )
         outcome: dict[str, Any] = {"status": "error", "error": None, "error_type": None}
         policy_config: dict[str, Any] | None = None
         preflight_blocked = False
@@ -268,20 +281,33 @@ class PhaseRunner:
                     phase=phase,
                 )
             try:
-                try:
-                    flush_otlp_events()
-                finally:
-                    clear_run_context()
+                flush_otlp_events()
+            except Exception:
+                pass
+            try:
+                self._write_evidence_manifest(
+                    phase=phase,
+                    run_context=run_context,
+                    outcome=outcome,
+                    spec_path=spec_path,
+                    working_dir=working_dir,
+                    spec_input_hash=spec_input_hash,
+                    config_path=config_manifest_path,
+                    config_hash=config_hash,
+                )
             finally:
                 try:
-                    notify_run_end(
-                        phase=phase,
-                        status=outcome["status"],
-                        error_type=outcome["error_type"],
-                        run_context=run_context,
-                    )
-                except Exception:
-                    pass
+                    clear_run_context()
+                finally:
+                    try:
+                        notify_run_end(
+                            phase=phase,
+                            status=outcome["status"],
+                            error_type=outcome["error_type"],
+                            run_context=run_context,
+                        )
+                    except Exception:
+                        pass
             if policy_violation is not None:
                 raise policy_violation
 
@@ -386,6 +412,90 @@ class PhaseRunner:
             traceparent.strip(),
         )
         return match.group(1) if match else ""
+
+    @staticmethod
+    def _relative_posix(path: Path, root: Path) -> str:
+        resolved = path if path.is_absolute() else root / path
+        try:
+            resolved = resolved.resolve()
+        except OSError:
+            resolved = resolved.absolute()
+        try:
+            return resolved.relative_to(root).as_posix()
+        except ValueError:
+            try:
+                return Path(os.path.relpath(resolved, root)).as_posix()
+            except ValueError:
+                return resolved.as_posix()
+
+    def _spec_input_hash(
+        self, phase: str, spec_path: str | None, working_dir: Path
+    ) -> str | None:
+        if not spec_path or self._canonical_phase_id(phase) in {"0", "1a"}:
+            return None
+        candidate = Path(spec_path)
+        return hash_file(
+            candidate if candidate.is_absolute() else working_dir / candidate
+        )
+
+    def _write_evidence_manifest(
+        self,
+        *,
+        phase: str,
+        run_context: dict[str, Any],
+        outcome: dict[str, Any],
+        spec_path: str | None,
+        working_dir: Path,
+        spec_input_hash: str | None,
+        config_path: str | None,
+        config_hash: str | None,
+    ) -> None:
+        """Build and write the run manifest; never changes the run outcome."""
+        try:
+            spec_abs: Path | None = None
+            spec_manifest_path: str | None = None
+            if spec_path:
+                candidate = Path(spec_path)
+                spec_abs = (
+                    candidate
+                    if candidate.is_absolute()
+                    else working_dir / candidate
+                )
+                spec_manifest_path = self._relative_posix(spec_abs, working_dir)
+
+            artifact_abs = self._last_artifact_path
+            artifact_manifest_path = (
+                self._relative_posix(artifact_abs, working_dir)
+                if artifact_abs is not None
+                else None
+            )
+            event_count, events_hash = event_chain_snapshot()
+            manifest = build_run_manifest(
+                phase=phase,
+                run_context=run_context,
+                outcome=outcome,
+                spec_path=spec_manifest_path,
+                spec_input_hash=spec_input_hash,
+                spec_hash=hash_file(spec_abs) if spec_abs is not None else None,
+                config_path=config_path,
+                config_hash=config_hash,
+                artifact_path=artifact_manifest_path,
+                artifact_hash=(
+                    hash_file(artifact_abs) if artifact_abs is not None else None
+                ),
+                event_count=event_count,
+                events_hash=events_hash,
+            )
+            write_run_manifest(
+                manifest, evidence_dir=working_dir / ".poseidon" / "evidence"
+            )
+        except Exception as exc:
+            log_event(
+                "error",
+                error=f"could not write the evidence manifest: {exc}",
+                error_type=type(exc).__name__,
+                phase=phase,
+            )
 
     def _run_phase(
         self,
@@ -558,6 +668,7 @@ class PhaseRunner:
                 )
         else:
             artifact_path = self._save_artifact(phase_kind, content, spec_file, context_file)
+        self._last_artifact_path = artifact_path
         if phase_kind in {"goldfish", "odd", "drift", "tdd"}:
             self._update_spec_metadata(spec_file, content, artifact_path, phase_kind)
         if phase_kind == "goldfish" and artifact_path is not None:

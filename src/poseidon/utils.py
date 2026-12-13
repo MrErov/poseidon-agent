@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -45,6 +46,7 @@ def get_working_dir() -> Path:
 
 _LOG_LOCK = threading.Lock()
 _LOG_FILE: Path | None = None
+_ZERO_CHAIN_HEAD = "0" * 64
 class _ObservabilityState(threading.local):
     """Thread-local correlation context and OTLP buffer for one phase run."""
 
@@ -52,6 +54,8 @@ class _ObservabilityState(threading.local):
         self.context: dict[str, Any] | None = None
         self.buffer: list[dict[str, Any]] | None = None
         self.flushing = False
+        self.chain_count = 0
+        self.chain_head = _ZERO_CHAIN_HEAD
 
 
 _STATE = _ObservabilityState()
@@ -81,6 +85,8 @@ def set_run_context(
     }
     _STATE.buffer = [] if os.environ.get("POSEIDON_OTLP_ENDPOINT") else None
     _STATE.flushing = False
+    _STATE.chain_count = 0
+    _STATE.chain_head = _ZERO_CHAIN_HEAD
 
 
 def clear_run_context() -> None:
@@ -88,6 +94,13 @@ def clear_run_context() -> None:
     _STATE.context = None
     _STATE.buffer = None
     _STATE.flushing = False
+    _STATE.chain_count = 0
+    _STATE.chain_head = _ZERO_CHAIN_HEAD
+
+
+def event_chain_snapshot() -> tuple[int, str]:
+    """Return the JSONL event-chain ``(count, head)`` for the active run."""
+    return _STATE.chain_count, _STATE.chain_head
 
 
 def flush_otlp_events() -> bool:
@@ -226,7 +239,14 @@ def log_event(event_type: str, **data: Any) -> None:
             with log_file.open("a", encoding="utf-8") as f:
                 f.write(line + "\n")
         except (OSError, TypeError, ValueError):
-            pass  # Best effort, don't crash on logging failure
+            return  # Best effort, don't crash on logging failure
+        canonical = json.dumps(
+            entry, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        )
+        _STATE.chain_head = hashlib.sha256(
+            (_STATE.chain_head + canonical).encode("utf-8")
+        ).hexdigest()
+        _STATE.chain_count += 1
 
 
 # --- Redaction ---
@@ -961,5 +981,6 @@ __all__ = [
     "export_otlp_spans",
     "set_run_context",
     "clear_run_context",
+    "event_chain_snapshot",
     "flush_otlp_events",
 ]

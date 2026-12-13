@@ -14,7 +14,8 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - Emit structured JSONL events via `utils.log_event`
 - **US-003/US-011 (certified): dashboard hook and staged policy evaluation** — after a successful phase 1a artifact save, `create_dashboard()` is called once (best-effort; failure emits `fatal_error` and never changes the phase result). Policies are loaded once after run-context setup and before `_run_phase()`: `_has_policy_stage()` decides whether preflight and/or terminal evaluation runs. Preflight calls `evaluate_policy_stage(event, config, stage="preflight")` before `phase_start`; terminal builds the 15-field final event and calls the two-argument `evaluate_policy()` once before the OTLP flush. Decisions carry `stage`, `mode` and `enforced`; a binding deny raises `PolicyViolationError` (preflight before execution, terminal after the certified terminal steps and only on success).
 - **US-002 (certified): run correlation and OTLP flush** — `run()` computes the six correlation fields plus resolved executor/model, sets a thread-local context before `phase_start`, and flushes the run's buffered events in `finally`; `log_event` merges that context into every event, and export failures never change the phase result
-- **US-005 (certified): real run metrics** — monotonic duration starts before run-context construction; terminal order is terminal policy decision → possible outcome override → pure metrics build/one-shot export → trace flush → context cleanup → notification → deferred `PolicyViolationError`, with independent 5-second budgets. `human_override_reason="audit_limit"` is set only for an actual `--force` bypass of the Goldfish round limit, never for every forced run.
+- **US-005 (certified): real run metrics** — monotonic duration starts before run-context construction; terminal order is terminal policy decision → possible outcome override → pure metrics build/one-shot export → trace flush → evidence manifest write → context cleanup → notification → deferred `PolicyViolationError`, with independent 5-second budgets. `human_override_reason="audit_limit"` is set only for an actual `--force` bypass of the Goldfish round limit, never for every forced run.
+- **US-012 (certified): run evidence manifest** — after the best-effort trace flush and before cleanup/notify, `run()` snapshots the JSONL chain, hashes the input spec, effective config and saved artifact, and writes `.poseidon/evidence/<run_id>.json`; the builder is pure, the writer is atomic, and any failure logs one `error` mentioning the evidence manifest without changing the result, artifact or exit code. `spec_input_hash` is captured before phase execution (null for 1a/0); `spec_hash`/`artifact_hash` are captured at manifest time.
 - **US-004 (certified): auto-export hook** — after `_update_spec_metadata` completes for phase kinds `context`, `spec`, `goldfish`, `tdd`, `odd`, `drift`, if `workspace.auto: true` and `workspace.export != none`, run `workspace export` (not `check`); reads final frontmatter values after `_update_spec_metadata` so manifest `goldfish_audit`/`drift_report` reflect post-transition state; failure emits `log_event("error", error="workspace export failed", error_type="workspace_export", phase=<phase>)` and does not affect phase result or artifact
 - **US-009 (certified): terminal notifications** — the last step of `run()`'s terminal `finally`, after US-003 policy → US-005 metrics → US-002 trace flush → cleanup, calls `notify_run_end()` once with the local run context; channels are opt-in via `POSEIDON_NOTIFY_DESKTOP=1` and nonempty `POSEIDON_NOTIFY_WEBHOOK_URL`, desktop uses native argv per platform and webhook one JSON POST (5 s, no retries); channel failures are isolated and sanitized and never change the phase result, artifact or exit code; validation before a run starts sends nothing
 
@@ -24,9 +25,10 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - `PhaseRunner._save_session` / `_load_session` — API session persistence
 - `PhaseRunner._save_artifact` — Atomic artifact write
 - `PhaseRunner._update_spec_metadata` — Spec status transition + report linking
+- `PhaseRunner._write_evidence_manifest` — Best-effort terminal manifest build/write (US-012)
 
 ## Dependencies
-- Internal: config (ConfigManager), execution (ExecutionEngine), state_machine (SpecStateMachine), prompt (PromptBuilder), artifacts (artifact_prefix, round_for_path, read_owned_artifact), model_router (ModelRouter), notifications (notify_run_end), shared_kernel (types, utils, exceptions, console)
+- Internal: config (ConfigManager), execution (ExecutionEngine), state_machine (SpecStateMachine), prompt (PromptBuilder), artifacts (artifact_prefix, round_for_path, read_owned_artifact), model_router (ModelRouter), notifications (notify_run_end), shared_kernel (types, utils, exceptions, console, evidence)
 - External: rich (Console, Markdown), yaml, threading, pathlib
 
 ## Persistence / State
@@ -34,7 +36,8 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - Reads/writes `specs/<spec>.spec.md` and artifacts
 - Reads/writes `.poseidon/sessions/session_<phase>_*.json` for API resume
 - Writes `.poseidon/logs/poseidon.log.jsonl` via `log_event` (phase_start, llm_call, llm_response, phase_end, error)
-- Thread-local run context and OTLP buffer live in `utils.py`; `run()` clears both after the flush
+- Writes `.poseidon/evidence/<run_id>.json` per run after the trace flush (US-012)
+- Thread-local run context, OTLP buffer and JSONL chain live in `utils.py`; `run()` clears both context and chain after the manifest write
 
 ## Commands
 - Build: N/A (library module)
