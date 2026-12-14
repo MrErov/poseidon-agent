@@ -24,6 +24,12 @@
   </p>
 </div>
 
+<p align="center">
+    <strong>English</strong> ·
+    <a href="./README.pt.md">Português</a> ·
+    <a href="./README.es.md">Español</a>
+</p>
+
 <img src="docs/assets/demo.gif" alt="Terminal recording: poseidon demo runs the real gates offline and Phase 2 stays blocked until the spec is audited" width="100%">
 
 Poseidon is the deterministic execution engine for the **[Keel Nav](https://github.com/MrErov/keel-nav)** protocol. It turns a guided map into auditable software: it isolates memory, delegates inference, persists artifacts and enforces state transitions — the Navigator stays in control of every step.

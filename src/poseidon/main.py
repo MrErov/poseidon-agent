@@ -1,8 +1,9 @@
-"""Poseidón command-line interface."""
+"""Poseidon command-line interface."""
 
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 from typing import Annotated, Any, NoReturn
 
@@ -34,6 +35,7 @@ from poseidon.doctor import (
     LOCAL_EXECUTOR_ENV_VARS,
     LOCAL_EXECUTORS,
     extended_checks,
+    security_checks,
 )
 from poseidon.exceptions import GateError, PoseidonError
 from poseidon.herdr_delegator import HerdrDelegator
@@ -48,6 +50,11 @@ from poseidon.model_catalog import (
     collect_references,
     evaluate,
     fetch_catalog,
+)
+from poseidon.snapshots import (
+    create_snapshot,
+    list_snapshots,
+    render_snapshot_diff,
 )
 from poseidon.status import collect_spec_info, observability_status
 from poseidon.utils import get_working_dir
@@ -891,7 +898,7 @@ def clean_command(
         console.print("Nothing to clean.")
         return
 
-    table = Table(title="🔱 Poseidón clean", show_header=True, header_style="bold cyan")
+    table = Table(title="🔱 Poseidon clean", show_header=True, header_style="bold cyan")
     table.add_column("File")
     table.add_column("Archive")
     table.add_column("Reason")
@@ -1009,6 +1016,58 @@ def workspace_command(
         raise typer.Exit(code=1) from None
 
 
+@app.command("snapshot")
+def snapshot_command(
+    action: str = typer.Argument(..., help="Action: create, list, diff"),  # noqa: B008
+    sources: list[str] = typer.Argument(None, help="Source paths for create"),  # noqa: B008
+    snapshot_id: str = typer.Argument(None, help="Snapshot ID for diff"),  # noqa: B008
+    content: bool = typer.Option(False, "--content", help="Include unified diffs (diff only)"),  # noqa: B008
+) -> None:
+    """Manage local content-addressed workspace snapshots (US-016)."""
+    _configure_utf8_output()
+
+    # --content only valid for diff
+    if content and action != "diff":
+        print("snapshot: invalid flag: --content", file=sys.stderr)
+        raise typer.Exit(code=1)
+
+    try:
+        root = get_working_dir().resolve()
+
+        if action == "create":
+            if not sources:
+                print("snapshot: invalid arguments", file=sys.stderr)
+                raise typer.Exit(code=1)
+            ref = create_snapshot(root, sources)
+            print(f"snapshot: {ref.snapshot_id} ({ref.file_count} files, {ref.total_bytes} bytes)")
+
+        elif action == "list":
+            if sources or snapshot_id:
+                print("snapshot: invalid arguments", file=sys.stderr)
+                raise typer.Exit(code=1)
+            refs = list_snapshots(root)
+            if not refs:
+                print("no snapshots")
+            else:
+                for ref in refs:
+                    print(f"{ref.snapshot_id} {ref.file_count} files {ref.total_bytes} bytes")
+
+        elif action == "diff":
+            if not snapshot_id or sources:
+                print("snapshot: invalid arguments", file=sys.stderr)
+                raise typer.Exit(code=1)
+            report = render_snapshot_diff(root, snapshot_id, content=content)
+            print(report, end="")
+
+        else:
+            print(f"snapshot: invalid action: {action}", file=sys.stderr)
+            raise typer.Exit(code=1)
+
+    except PoseidonError as exc:
+        print(f"snapshot: {exc}", file=sys.stderr)
+        raise typer.Exit(code=1) from None
+
+
 def _report_scaffold_skips(stats) -> None:
     """Print scaffold skip diagnostics to stderr."""
     for msg in getattr(stats, "scaffold_skips", []):
@@ -1105,6 +1164,13 @@ def doctor_command(
             help="Fail when local hygiene issues are found.",
         ),
     ] = False,
+    security: Annotated[
+        bool,
+        typer.Option(
+            "--security",
+            help="Report executor, policy, workspace and credential posture.",
+        ),
+    ] = False,
 ) -> None:
     """Check environment health and report readiness."""
     _configure_utf8_output()
@@ -1167,10 +1233,12 @@ def doctor_command(
     # 3. config.yaml
     config_path = working_dir / "config.yaml"
     configured_executors: set[str] = set()
+    security_config: dict[str, Any] | None = {}
     if config_path.is_file():
         try:
             cm = ConfigManager(config_path)
             data = cm.load()
+            security_config = data
             roles = data.get("roles") or {}
             configured_executors = {
                 _effective_executor(settings) for settings in roles.values()
@@ -1181,6 +1249,7 @@ def doctor_command(
                 "Valid configuration loaded",
             )
         except ConfigError as exc:
+            security_config = None
             table.add_row(
                 "config.yaml",
                 "[red]❌[/red]",
@@ -1272,6 +1341,20 @@ def doctor_command(
         )
         if check.status == "fail":
             all_ok = False
+
+    # 6b. Opt-in security posture (US-015); informational rows never change
+    # Doctor readiness or execute/probe the integrations being described.
+    if security:
+        for check in security_checks(
+            security_config,
+            os.environ,
+            root=working_dir,
+        ):
+            table.add_row(
+                check.name,
+                _STATUS_STYLES[check.status],
+                check.detail,
+            )
 
     # 7. Local artifact hygiene
     audit_moves = plan_audit_archive(working_dir / "specs")

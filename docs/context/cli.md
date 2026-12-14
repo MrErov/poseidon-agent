@@ -16,6 +16,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - **US-008 (certified): OpenCode model catalog check** — `model_catalog.py` collects OpenCode-bound role/Herdr/agent model references and compares them with one `opencode models` call; read-only, no model execution, no writes and no stderr/environment disclosure
 - **US-013 (certified): declarative checks sidecar** — `checks verify` loads the sibling `.checks.yaml`, wires the US-012 manifest and filtered journal events, and reports PASS/FAIL; read-only, no command execution, no core/LLM/OTel imports beyond the package initializer
 - **US-014 (certified): Goldfish override provenance flags** — `run --force --approved-by NAME [--override-reason TEXT]` forwards the Navigator identity/reason to `PhaseRunner.run` in both normal and API `--resume` paths; at the audit limit a missing/blank actor or provided blank reason fails closed through the existing `PoseidonError` exit-1 handler
+- **US-015 (certified): opt-in security posture doctor** — `doctor --security` appends deterministic, read-only rows for executor approval mode, policy enforcement, declared write scope, sandbox boundary and credential-like environment variable names; rows are only `pass`/`info`, never change exit readiness, and `doctor.py` performs no probes, writes, network/subprocess calls, integration imports or secret-value rendering
 
 ## Public interface
 - `poseidon` — Typer app entry point (`src/poseidon/main.py:app`)
@@ -23,7 +24,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `poseidon status` — Show phases, default role, spec `status · audits=N/3 · drift=verdict`, and `jsonl/traces/metrics` flags without endpoint values (US-006)
 - `poseidon demo` — Offline walkthrough ending with blocked gate
 - `poseidon tui` — Launch Textual interactive interface
-- `poseidon doctor` — Environment health check; validates skills/config/executors/API keys, local binary overrides, dependency metadata, OTLP URL syntax (values never rendered) and workspace permissions; `--strict` fails on local hygiene residue (US-007)
+- `poseidon doctor` — Environment health check; validates skills/config/executors/API keys, local binary overrides, dependency metadata, OTLP URL syntax (values never rendered) and workspace permissions; `--strict` fails on local hygiene residue (US-007); `--security` adds informational trust-boundary rows without changing exit readiness (US-015)
 - `poseidon clean` — Archive superseded audits and root scratch files; dry-run by default, `--apply` moves them
 - `poseidon config init` — Interactive config.yaml creation wizard
 - `poseidon mcp list|sync` — MCP registry management
@@ -50,12 +51,13 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - Run: `poseidon --help` or `uv run poseidon --help`
 
 ## Gotchas / Observed tech debt
-- 1444 lines in single file; command handlers mixed with wizard logic
+- 1469 lines in single file; command handlers mixed with wizard logic
 - `_wizard_defaults`, `_prompt_executor`, `_bind_roles_to_executor` are internal helpers not tested in isolation
 - Herdr resume path (`--resume`) only works for `herdr` and `api` executors
 - `config.yaml` path resolution uses `get_working_dir()` which behaves differently in PyInstaller frozen mode
 - `status.py` reads recorded metadata only: drift report paths are confined to the resolved workspace before reading (`invalid-path` on absolute/traversal/symlink escapes); it never imports `poseidon.core`, `litellm` or OpenTelemetry
 - `doctor.py` uses `find_spec("litellm")` and OTel distribution metadata only, injects `shutil.which` from `main.py` for mock compatibility, and never imports, executes or contacts integrations
+- `security_checks` is a pure function over validated config, environment names and the working directory string: no `Path.resolve`, filesystem access, probes, writes, `poseidon.core` import or secret values; `main.py` calls it only with `--security` and never feeds its rows into `all_ok`
 - `model_catalog.py` runs only `opencode models` (30 s timeout, argv, no shell), strips one `#variant` suffix for matching only, and never imports `poseidon.core`, LiteLLM or PhaseRunner
 - `checks verify` validates the spec name before existence (`checks-invalid` wins for a non-`.spec.md` name), always emits JSON for exit-2 input errors, and adds at most one `manifest` result for journal problems (`journal missing` / `no events for run_id`); `event_count == 0` skips the journal entirely
 

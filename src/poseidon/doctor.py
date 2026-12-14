@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, distribution
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 LOCAL_EXECUTORS = {"claude-code", "codex", "opencode"}
@@ -231,6 +231,157 @@ def _permission_checks(root: Path) -> list[DoctorCheck]:
     return checks
 
 
+_CREDENTIAL_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD")
+
+
+def _approval_check(
+    role: str,
+    settings: Mapping[str, Any],
+    global_herdr: Mapping[str, Any],
+) -> DoctorCheck:
+    """Report one role's approval posture without changing executor behavior."""
+    name = f"Executor approval: {role}"
+    prefix = f"Role '{role}': "
+    runtime = settings.get("runtime")
+    executor = runtime or settings.get("executor") or "api"
+
+    if executor == "herdr":
+        agent = settings.get("agent")
+        if agent is None:
+            agent = settings.get("executor") if runtime == "herdr" else "claude-code"
+        herdr = dict(global_herdr)
+        herdr.update(settings.get("herdr") or {})
+        auto_approve = herdr.get("auto_approve", True)
+        if agent == "opencode":
+            if auto_approve:
+                return DoctorCheck(
+                    name,
+                    "info",
+                    f"{prefix}Herdr/OpenCode auto_approve=true adds --auto; "
+                    "permissions not explicitly denied are auto-approved.",
+                )
+            return DoctorCheck(
+                name,
+                "pass",
+                f"{prefix}Herdr/OpenCode auto_approve=false; "
+                "manual permission prompts remain.",
+            )
+        return DoctorCheck(
+            name,
+            "info",
+            f"{prefix}Herdr/{agent} uses executor-native approvals; "
+            "auto_approve only affects OpenCode.",
+        )
+
+    if executor == "api":
+        return DoctorCheck(
+            name, "info", f"{prefix}API executor; no local tool approval mode."
+        )
+    return DoctorCheck(
+        name,
+        "info",
+        f"{prefix}{executor} uses executor-native approvals; "
+        "Poseidon adds no approval flags.",
+    )
+
+
+def security_checks(
+    config: Mapping[str, Any] | None,
+    environ: Mapping[str, str],
+    *,
+    root: Path,
+) -> list[DoctorCheck]:
+    """Return deterministic, offline security-posture rows (US-015)."""
+    if config is None:
+        return [
+            DoctorCheck(
+                "Security configuration",
+                "info",
+                "Not evaluated: invalid config.yaml; see config.yaml row.",
+            )
+        ]
+
+    checks: list[DoctorCheck] = []
+    roles = config.get("roles") or {}
+    global_herdr = config.get("herdr") or {}
+    for role in sorted(roles):
+        checks.append(_approval_check(role, roles[role] or {}, global_herdr))
+    if not roles:
+        checks.append(
+            DoctorCheck(
+                "Executor approval",
+                "info",
+                "No configured roles; API default has no local tool approvals.",
+            )
+        )
+
+    if config.get("policy_mode", "observe") == "enforce":
+        checks.append(
+            DoctorCheck(
+                "Policy enforcement",
+                "pass",
+                "policy_mode=enforce; binding deny rules can block "
+                "preflight/terminal runs.",
+            )
+        )
+    else:
+        checks.append(
+            DoctorCheck(
+                "Policy enforcement",
+                "info",
+                "policy_mode=observe; policy denies are advisory and do not "
+                "block runs.",
+            )
+        )
+
+    workspace = config.get("workspace") or {}
+    export_root = (
+        workspace.get("root", "none")
+        if workspace.get("export", "none") != "none"
+        else "none"
+    )
+    checks.append(
+        DoctorCheck(
+            "Declared write scope",
+            "info",
+            f"Executors inherit user write permissions; workspace root: {root}; "
+            f"extra export root: {export_root}.",
+        )
+    )
+    checks.append(
+        DoctorCheck(
+            "Sandbox boundary",
+            "info",
+            "Poseidon is not a sandbox; executors inherit user permissions. "
+            "External sandboxing is neither provided nor probed.",
+        )
+    )
+
+    credential_names = sorted(
+        name
+        for name, value in environ.items()
+        if value and name.upper().endswith(_CREDENTIAL_SUFFIXES)
+    )
+    if credential_names:
+        checks.append(
+            DoctorCheck(
+                "Credentials in environment",
+                "info",
+                f"{len(credential_names)} credential-like environment variable(s) "
+                f"present: {', '.join(credential_names)}; values are not rendered.",
+            )
+        )
+    else:
+        checks.append(
+            DoctorCheck(
+                "Credentials in environment",
+                "pass",
+                "No credential-like environment variables found.",
+            )
+        )
+    return checks
+
+
 def extended_checks(
     root: Path,
     executors: Collection[str],
@@ -254,4 +405,5 @@ __all__ = [
     "LOCAL_EXECUTOR_ENV_VARS",
     "DoctorCheck",
     "extended_checks",
+    "security_checks",
 ]
