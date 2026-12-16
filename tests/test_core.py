@@ -62,15 +62,18 @@ def test_goldfish_uses_fresh_hot_memory_on_every_run(
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
 
+    first_report = "---\nverdict: rejected\n---\n# Primera auditoría"
+    second_report = "---\nverdict: rejected\n---\n# Segunda auditoría"
+
     with patch(
         "poseidon.core.litellm.completion",
-        side_effect=[_response("## Primera auditoría"), _response("## Segunda auditoría")],
+        side_effect=[_response(first_report), _response(second_report)],
     ) as completion:
         first_result = runner.run("1b", str(spec_file), "deepseek/deepseek-chat")
         second_result = runner.run("1b", str(spec_file), "deepseek/deepseek-chat")
 
-    assert first_result == "## Primera auditoría"
-    assert second_result == "## Segunda auditoría"
+    assert first_result == first_report
+    assert second_result == second_report
     assert completion.call_count == 2
 
     first_call = completion.call_args_list[0].kwargs
@@ -100,15 +103,19 @@ def test_phase_1a_saves_generated_spec(
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
 
+    generated_spec = (
+        "---\nstatus: draft\ngoldfish_audit: pending\n"
+        "drift_report: pending\n---\n# US-001"
+    )
     with patch(
         "poseidon.core.litellm.completion",
-        return_value=_response("---\nstatus: draft\n---\n# US-001"),
+        return_value=_response(generated_spec),
     ):
         runner.run("1a", str(spec_file), "modelo")
 
     artifact = tmp_path / "specs" / "US-001.spec.md"
     assert artifact.is_file()
-    assert artifact.read_text(encoding="utf-8") == "---\nstatus: draft\n---\n# US-001"
+    assert artifact.read_text(encoding="utf-8") == generated_spec
     assert "Saved to specs/US-001.spec.md" in output.getvalue()
 
 
@@ -122,15 +129,16 @@ def test_goldfish_phase_increments_existing_audit_number(
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
 
+    second_report = "---\nverdict: rejected\n---\n## Segunda auditoría"
     with patch(
         "poseidon.core.litellm.completion",
-        return_value=_response("## Segunda auditoría"),
+        return_value=_response(second_report),
     ):
         runner.run("1b", str(spec_file), "modelo")
 
     artifact = specs_dir / "US-001.audit.2.md"
     assert artifact.is_file()
-    assert artifact.read_text(encoding="utf-8") == "## Segunda auditoría"
+    assert artifact.read_text(encoding="utf-8") == second_report
     archived = tmp_path / ".poseidon" / "archive" / "specs" / "US-001.audit.1.md"
     assert archived.read_text(encoding="utf-8") == "Auditoría previa"
     assert not (specs_dir / "US-001.audit.1.md").exists()
@@ -169,9 +177,10 @@ def test_goldfish_force_allows_a_fourth_round_and_archives_older_ones(
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
 
+    fourth_report = "---\nverdict: rejected\n---\n## Cuarta auditoría"
     with patch(
         "poseidon.core.litellm.completion",
-        return_value=_response("## Cuarta auditoría"),
+        return_value=_response(fourth_report),
     ):
         runner.run(
             "1b",
@@ -182,9 +191,7 @@ def test_goldfish_force_allows_a_fourth_round_and_archives_older_ones(
             override_reason="fourth audit authorized",
         )
 
-    assert (specs_dir / "US-001.audit.4.md").read_text(encoding="utf-8") == (
-        "## Cuarta auditoría"
-    )
+    assert (specs_dir / "US-001.audit.4.md").read_text(encoding="utf-8") == fourth_report
     archive = tmp_path / ".poseidon" / "archive" / "specs"
     for round_number in (1, 2, 3):
         assert not (specs_dir / f"US-001.audit.{round_number}.md").exists()
@@ -249,7 +256,7 @@ def test_goldfish_audited_updates_spec_frontmatter(
     "report",
     [
         "---\nverdict: rejected\n---\n# Reporte Goldfish",
-        "# Reporte Goldfish sin veredicto",
+        "---\neffective_verdict: rejected\n---\n# Reporte Goldfish",
     ],
 )
 def test_goldfish_rejected_keeps_status_and_updates_pointer(
@@ -288,7 +295,8 @@ def test_context_is_injected_before_spec(
     runner = _runner(tmp_path, monkeypatch, StringIO())
 
     with patch(
-        "poseidon.core.litellm.completion", return_value=_response("## Auditoría")
+        "poseidon.core.litellm.completion",
+        return_value=_response("---\nverdict: rejected\n---\n## Auditoría"),
     ) as completion:
         runner.run(
             "1b",
@@ -331,7 +339,10 @@ def test_goldfish_detection_uses_phase_name(
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
 
-    with patch("poseidon.core.litellm.completion", return_value=_response("Auditado")):
+    with patch(
+        "poseidon.core.litellm.completion",
+        return_value=_response("---\nverdict: rejected\n---\nAuditado"),
+    ):
         runner.run("02-egm-goldfish-audit", str(spec_file), "modelo")
 
     assert "Isolating memory for Goldfish" in output.getvalue()
@@ -419,15 +430,19 @@ def test_spec_alias_saves_spec_artifact(
     _, spec_file = _write_inputs(tmp_path, phase="spec", spec_name="US-002.md")
     runner = _runner(tmp_path, monkeypatch, StringIO())
 
+    generated_spec = (
+        "---\nstatus: draft\ngoldfish_audit: pending\n"
+        "drift_report: pending\n---\n# US-002"
+    )
     with patch(
         "poseidon.core.litellm.completion",
-        return_value=_response("# US-002"),
+        return_value=_response(generated_spec),
     ):
         runner.run("spec", str(spec_file), "modelo")
 
     assert (tmp_path / "specs" / "US-002.spec.md").read_text(
         encoding="utf-8"
-    ) == "# US-002"
+    ) == generated_spec
 
 
 def test_unknown_phase_uses_flexible_search(
@@ -634,7 +649,7 @@ def test_graphify_output_is_injected_into_prompt(
         ) as fetch_graph,
         patch(
             "poseidon.execution_engine.litellm.completion",
-            return_value=_response("Resultado"),
+            return_value=_response("---\nverdict: rejected\n---\n# Resultado"),
         ) as completion,
     ):
         runner.run(
@@ -662,7 +677,8 @@ def test_claude_code_executor_uses_subprocess_instead_of_litellm(
     process.poll.return_value = 0
     process.returncode = 0
     process.wait.return_value = 0
-    process.communicate.return_value = ("verdict: rejected", "")
+    claude_report = "---\nverdict: rejected\n---\n# rejected"
+    process.communicate.return_value = (claude_report, "")
 
     with (
         patch("poseidon.delegator.shutil.which", return_value="claude"),
@@ -671,7 +687,7 @@ def test_claude_code_executor_uses_subprocess_instead_of_litellm(
     ):
         result = runner.run("1b", str(spec_file), executor="claude-code")
 
-    assert result == "verdict: rejected"
+    assert result == claude_report
     popen.assert_called_once()
     assert popen.call_args.args[0] == ["claude", "-p", "--output-format", "text"]
     prompt = process.communicate.call_args.kwargs["input"]

@@ -47,6 +47,8 @@ Seed spec. Phase 1a replaces this file.
 _SPEC = """---
 status: draft
 id: DEMO-001
+goldfish_audit: pending
+drift_report: pending
 ---
 
 # DEMO-001 · Invite a teammate

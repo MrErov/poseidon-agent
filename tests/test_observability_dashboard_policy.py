@@ -18,6 +18,10 @@ from poseidon.core import PhaseRunner
 from poseidon.exceptions import CompletionError, ConfigValidationError, InputValidationError
 
 _REPORT = "---\neffective_verdict: audited\n---\n# Audit report\n"
+_NEW_SPEC = (
+    "---\nstatus: draft\ngoldfish_audit: pending\n"
+    "drift_report: pending\n---\n# New spec"
+)
 _SPEC_CONTENT = "---\nus_id: US-003\nstatus: draft\n---\n# Spec\n"
 _FINAL_EVENT_KEYS = {
     "phase",
@@ -138,7 +142,7 @@ class TestDashboardHook:
         monkeypatch.setattr("poseidon.core.create_dashboard", track_dashboard)
         monkeypatch.setattr(PhaseRunner, "_save_artifact", track_save)
 
-        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
+        with patch("poseidon.core.litellm.completion", return_value=_response(_NEW_SPEC)):
             runner.run("1a", str(spec), "modelo")
 
         dashboard_path = tmp_path / "docs" / "observability" / "grafana-dashboard.json"
@@ -155,7 +159,7 @@ class TestDashboardHook:
         dashboard_mock = Mock(wraps=utils.create_dashboard)
         monkeypatch.setattr("poseidon.core.create_dashboard", dashboard_mock)
 
-        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
+        with patch("poseidon.core.litellm.completion", return_value=_response(_NEW_SPEC)):
             runner.run("spec", str(spec), "modelo")
 
         dashboard_mock.assert_called_once()
@@ -196,7 +200,7 @@ class TestDashboardHook:
         dashboard = Mock()
         monkeypatch.setattr("poseidon.core.create_dashboard", dashboard)
         runner = _runner(tmp_path, monkeypatch, StringIO())
-        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
+        with patch("poseidon.core.litellm.completion", return_value=_response(_NEW_SPEC)):
             runner.run("1a", str(spec), "modelo")
 
         dashboard.assert_not_called()
@@ -216,17 +220,17 @@ class TestDashboardHook:
             stdout_before.append(output.getvalue())
             raise OSError("disk full")
 
-        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
+        with patch("poseidon.core.litellm.completion", return_value=_response(_NEW_SPEC)):
             with patch("poseidon.core.create_dashboard", side_effect=failing_dashboard):
                 result = runner.run("1a", str(spec), "modelo")
 
-        assert result == "# New spec"
+        assert result == _NEW_SPEC
         fatal = [e for e in _events(tmp_path) if e["event"] == "fatal_error"]
         assert len(fatal) == 1
         assert fatal[0]["error"] == "dashboard generation failed"
         # Artifact is preserved
         assert spec.is_file()
-        assert spec.read_text(encoding="utf-8") == "# New spec"
+        assert spec.read_text(encoding="utf-8") == _NEW_SPEC
         # Stdout unchanged after the dashboard failure
         assert output.getvalue() == stdout_before[-1]
         # Neither a partial target nor its atomic temporary file remains
@@ -247,10 +251,10 @@ class TestDashboardHook:
         )
         runner = _runner(tmp_path, monkeypatch, StringIO())
 
-        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
+        with patch("poseidon.core.litellm.completion", return_value=_response(_NEW_SPEC)):
             result = runner.run("1a", str(spec), "modelo")
 
-        assert result == "# New spec"
+        assert result == _NEW_SPEC
         dashboard.assert_called_once_with()
         dashboard_path = tmp_path / "docs" / "observability" / "grafana-dashboard.json"
         assert len(json.loads(dashboard_path.read_text(encoding="utf-8"))["panels"]) == 8
@@ -265,10 +269,10 @@ class TestDashboardHook:
         monkeypatch.setattr("poseidon.core.create_dashboard", dashboard)
         runner = _runner(tmp_path, monkeypatch, StringIO())
 
-        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
+        with patch("poseidon.core.litellm.completion", return_value=_response(_NEW_SPEC)):
             result = runner.run("1a", str(spec), "modelo")
 
-        assert result == "# New spec"
+        assert result == _NEW_SPEC
         dashboard.assert_called_once_with()
         dashboard_path = tmp_path / "docs" / "observability" / "grafana-dashboard.json"
         assert dashboard_path.is_file()
@@ -598,7 +602,7 @@ class TestPolicyEvaluation:
         _write_config(tmp_path, {"version": "1.0.0", "policies": _matching_policy()})
         monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
         runner = _runner(tmp_path, monkeypatch, StringIO())
-        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
+        with patch("poseidon.core.litellm.completion", return_value=_response(_NEW_SPEC)):
             with patch("poseidon.core.create_dashboard", side_effect=OSError("disk full")):
                 runner.run("1a", str(spec), "modelo")
 

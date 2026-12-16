@@ -16,6 +16,7 @@ from rich.console import Console
 from rich.markdown import Markdown
 
 from poseidon._litellm import litellm  # noqa: F401 - re-exported for tests
+from poseidon.artifact_contract import validate_api_artifact
 from poseidon.config_manager import ConfigManager
 from poseidon.delegator import LocalCLIDelegator
 from poseidon.evidence import (
@@ -26,6 +27,7 @@ from poseidon.evidence import (
 )
 from poseidon.exceptions import (
     ArtifactSaveError,
+    ArtifactValidationError,
     CompletionError,  # noqa: F401 - re-exported for backward compatibility
     ConfigValidationError,
     GateError,  # noqa: F401 - re-exported for backward compatibility
@@ -746,6 +748,11 @@ class PhaseRunner:
             return None
 
         clean_content = self._strip_markdown_fences(content)
+
+        try:
+            validate_api_artifact(phase_kind, clean_content)
+        except ArtifactValidationError as exc:
+            raise ArtifactValidationError(f"artifact invalid: {exc}") from exc
 
         try:
             artifact_path.parent.mkdir(parents=True, exist_ok=True)

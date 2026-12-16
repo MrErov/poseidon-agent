@@ -18,7 +18,7 @@ def test_cli_version_flag() -> None:
     assert get_version() in result.output
 
 
-def _response(content: str = "## Respuesta") -> SimpleNamespace:
+def _response(content: str = "---\nverdict: rejected\n---\n## Respuesta") -> SimpleNamespace:
     return SimpleNamespace(
         choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
     )

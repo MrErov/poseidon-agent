@@ -199,9 +199,12 @@ def test_phase_runner_save_session_on_api_execution(tmp_path: Path) -> None:
         with patch("poseidon.core.get_working_dir", return_value=tmp_path):
             runner = PhaseRunner()
 
-            # Mock execution engine to return content
+            # Mock execution engine to return a valid spec artifact
             mock_engine = MagicMock()
-            mock_engine.execute.return_value = "Response content"
+            mock_engine.execute.return_value = (
+                "---\nstatus: draft\ngoldfish_audit: pending\n"
+                "drift_report: pending\n---\n# Response content"
+            )
             runner.execution_engine = mock_engine
 
             # Run with API executor (spec.md will be found in actual cwd)
@@ -265,7 +268,10 @@ def test_phase_runner_resume_session(tmp_path: Path) -> None:
 
             # Mock execution engine
             mock_engine = MagicMock()
-            mock_engine.execute.return_value = "Continued response"
+            mock_engine.execute.return_value = (
+                "---\nstatus: draft\ngoldfish_audit: pending\n"
+                "drift_report: pending\n---\n# Continued response"
+            )
             runner.execution_engine = mock_engine
 
             # Run with resume_session

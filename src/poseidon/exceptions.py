@@ -27,6 +27,10 @@ class ArtifactSaveError(PoseidonError):
     """No se pudo guardar un artefacto o un metadato generado por una fase."""
 
 
+class ArtifactValidationError(PoseidonError):
+    """Una respuesta de fase no cumple el contrato de su artefacto."""
+
+
 class IllegalTransitionError(PoseidonError):
     """Intento de transición de estado no permitida."""
 

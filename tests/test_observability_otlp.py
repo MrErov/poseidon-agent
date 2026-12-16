@@ -334,7 +334,13 @@ class TestRunCorrelationIntegration:
         missing.mkdir()
         spec_out = _phase_inputs(missing, phase="1a", create_spec=False)
         spec_runner = _runner(missing, monkeypatch, StringIO())
-        with patch("poseidon.core.litellm.completion", return_value=_response("# New spec")):
+        with patch(
+            "poseidon.core.litellm.completion",
+            return_value=_response(
+                "---\nstatus: draft\ngoldfish_audit: pending\n"
+                "drift_report: pending\n---\n# New spec"
+            ),
+        ):
             spec_runner.run("1a", str(spec_out), "modelo")
         assert all(event["spec_hash"] == "" for event in _events(missing))
 
@@ -556,8 +562,9 @@ from types import SimpleNamespace
 import litellm
 
 def completion(**kwargs):
+    report = "---\nverdict: rejected\n---\n# ok"
     return SimpleNamespace(
-        choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))]
+        choices=[SimpleNamespace(message=SimpleNamespace(content=report))]
     )
 
 def blocked(*args, **kwargs):
