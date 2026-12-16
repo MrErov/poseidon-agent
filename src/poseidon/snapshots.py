@@ -11,7 +11,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from poseidon.exceptions import PoseidonError
 
@@ -61,6 +61,25 @@ class FileChange:
     status: str  # "added" | "deleted" | "modified"
     old_sha256: str | None
     new_sha256: str | None
+
+
+@dataclass(frozen=True)
+class RollbackOperation:
+    """One explicitly selected rollback action (US-017)."""
+
+    path: str
+    action: Literal["restore", "recreate", "delete"]
+    current_sha256: str | None
+    target_sha256: str | None
+
+
+@dataclass(frozen=True)
+class RollbackPlan:
+    """A fully validated, selectively applicable rollback plan."""
+
+    snapshot_id: str
+    operations: tuple[RollbackOperation, ...]
+    applied: bool
 
 
 # ---------------------------------------------------------------------------
@@ -512,14 +531,176 @@ def render_snapshot_diff(
 
 
 # ---------------------------------------------------------------------------
+# Selective rollback (US-017)
+# ---------------------------------------------------------------------------
+
+
+def _rollback_root(root: Path) -> Path:
+    """Resolve and validate the rollback workspace root."""
+    try:
+        resolved = root.resolve()
+    except OSError as exc:
+        raise PoseidonError("invalid root") from exc
+    if not resolved.is_dir():
+        raise PoseidonError("invalid root")
+    return resolved
+
+
+def _validate_rollback_path(root: Path, path: str) -> None:
+    """Validate one raw selection before any diff or deduplication."""
+    parts = Path(path).parts if path else ()
+    invalid = (
+        not path
+        or path == "."
+        or "\\" in path
+        or Path(path).is_absolute()
+        or path.startswith("/")
+        or any(part in {".", ".."} for part in parts)
+        or any(char in path for char in "*?[]")
+        or any(part in EXCLUDED_DIRS for part in parts)
+        or _is_excluded_file(Path(path).name)
+    )
+    if invalid:
+        raise PoseidonError(f"invalid path: {path}")
+    candidate = root / path
+    if candidate.exists() and candidate.is_dir():
+        raise PoseidonError(f"invalid path: {path}")
+
+
+def _validate_rollback_parent(root: Path, destination: Path, action: str) -> None:
+    """Reject unsafe/mismatched destination ancestors before any write."""
+    parent = destination.parent
+    while True:
+        if parent != root and root not in parent.parents:
+            raise PoseidonError(f"stale rollback: {destination.relative_to(root).as_posix()}")
+        if parent.exists() or parent.is_symlink():
+            if parent.is_symlink() or not parent.is_dir():
+                raise PoseidonError(
+                    f"stale rollback: {destination.relative_to(root).as_posix()}"
+                )
+        elif action != "recreate":
+            raise PoseidonError(f"stale rollback: {destination.relative_to(root).as_posix()}")
+        if parent == root:
+            return
+        parent = parent.parent
+
+
+def plan_rollback(
+    root: Path, snapshot_id: str, paths: Sequence[str]
+) -> RollbackPlan:
+    """Build a deterministic plan for exactly selected changed files."""
+    root = _rollback_root(root)
+    if not paths:
+        raise PoseidonError("invalid rollback paths")
+    for path in paths:
+        _validate_rollback_path(root, path)
+
+    changes = {change.path: change for change in diff_snapshot(root, snapshot_id)}
+    operations: list[RollbackOperation] = []
+    for path in sorted(set(paths)):
+        change = changes.get(path)
+        if change is None:
+            raise PoseidonError(f"not changed: {path}")
+        if change.status == "modified":
+            action = "restore"
+        elif change.status == "deleted":
+            action = "recreate"
+        else:
+            action = "delete"
+        operations.append(
+            RollbackOperation(
+                path=path,
+                action=action,
+                current_sha256=change.new_sha256,
+                target_sha256=(
+                    change.old_sha256 if action != "delete" else None
+                ),
+            )
+        )
+    return RollbackPlan(snapshot_id, tuple(operations), False)
+
+
+def apply_rollback(root: Path, plan: RollbackPlan) -> RollbackPlan:
+    """Apply a plan after revalidating every operation before the first write."""
+    root = _rollback_root(root)
+    if plan.applied:
+        raise PoseidonError("already applied")
+    if not plan.operations:
+        raise PoseidonError("invalid rollback paths")
+
+    # This revalidates the manifest, all stored bytes and current source state.
+    current = {
+        change.path: change
+        for change in diff_snapshot(root, plan.snapshot_id)
+    }
+    expected_actions = {
+        "modified": "restore",
+        "deleted": "recreate",
+        "added": "delete",
+    }
+    for operation in plan.operations:
+        path = operation.path
+        _validate_rollback_path(root, path)
+        change = current.get(path)
+        expected_action = expected_actions.get(change.status) if change else None
+        expected_target = (
+            change.old_sha256
+            if change is not None and expected_action != "delete"
+            else None
+        )
+        if (
+            change is None
+            or operation.action != expected_action
+            or operation.current_sha256 != change.new_sha256
+            or operation.target_sha256 != expected_target
+        ):
+            raise PoseidonError(f"stale rollback: {path}")
+        _validate_rollback_parent(root, root / path, operation.action)
+
+    files_dir = _snapshot_dir(root, plan.snapshot_id) / FILES_DIR
+    for operation in plan.operations:
+        destination = root / operation.path
+        temporary: str | None = None
+        try:
+            if operation.action == "recreate":
+                destination.parent.mkdir(parents=True, exist_ok=True)
+            if operation.action in {"restore", "recreate"}:
+                data = (files_dir / operation.path).read_bytes()
+                fd, temporary = tempfile.mkstemp(
+                    dir=destination.parent,
+                    prefix=f".{destination.name}.rollback-",
+                )
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(data)
+                os.replace(temporary, destination)
+                temporary = None
+            else:
+                os.unlink(destination)
+        except OSError as exc:
+            raise PoseidonError(f"rollback failed: {operation.path}") from exc
+        finally:
+            if temporary is not None:
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
+
+    return RollbackPlan(plan.snapshot_id, plan.operations, True)
+
+
+# ---------------------------------------------------------------------------
 # CLI command registration (imported by main.py)
 # ---------------------------------------------------------------------------
 
 __all__ = [
     "SnapshotRef",
     "FileChange",
+    "RollbackOperation",
+    "RollbackPlan",
     "create_snapshot",
     "list_snapshots",
     "diff_snapshot",
     "render_snapshot_diff",
+    "plan_rollback",
+    "apply_rollback",
 ]

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
 from typing import Annotated, Any, NoReturn
 
@@ -40,6 +41,12 @@ from poseidon.doctor import (
 from poseidon.exceptions import GateError, PoseidonError
 from poseidon.herdr_delegator import HerdrDelegator
 from poseidon.hygiene import apply_moves, plan_audit_archive, plan_scratch_archive
+from poseidon.lens import (
+    _tail_once,
+    format_event,
+    journal_path,
+    replay_lines,
+)
 from poseidon.mcp_manager import (
     get_config_paths,
     list_all_mcps,
@@ -52,8 +59,10 @@ from poseidon.model_catalog import (
     fetch_catalog,
 )
 from poseidon.snapshots import (
+    apply_rollback,
     create_snapshot,
     list_snapshots,
+    plan_rollback,
     render_snapshot_diff,
 )
 from poseidon.status import collect_spec_info, observability_status
@@ -128,6 +137,16 @@ checks_app = typer.Typer(
     add_completion=False,
 )
 app.add_typer(checks_app, name="checks")
+
+# Lens command group
+lens_app = typer.Typer(
+    name="lens",
+    help="Replay run journals and follow new events read-only.",
+    add_completion=False,
+)
+app.add_typer(lens_app, name="lens")
+
+_LENS_POLL_SECONDS = 0.2
 
 
 @mcp_app.command("list")
@@ -1018,31 +1037,37 @@ def workspace_command(
 
 @app.command("snapshot")
 def snapshot_command(
-    action: str = typer.Argument(..., help="Action: create, list, diff"),  # noqa: B008
-    sources: list[str] = typer.Argument(None, help="Source paths for create"),  # noqa: B008
-    snapshot_id: str = typer.Argument(None, help="Snapshot ID for diff"),  # noqa: B008
+    action: str = typer.Argument(..., help="Action: create, list, diff, restore"),  # noqa: B008
+    operands: list[str] = typer.Argument(None, help="Paths or snapshot ID"),  # noqa: B008
     content: bool = typer.Option(False, "--content", help="Include unified diffs (diff only)"),  # noqa: B008
+    apply: bool = typer.Option(False, "--apply", help="Apply a restore plan (restore only)"),  # noqa: B008
 ) -> None:
-    """Manage local content-addressed workspace snapshots (US-016)."""
+    """Manage local content-addressed workspace snapshots (US-016/US-017)."""
     _configure_utf8_output()
 
-    # --content only valid for diff
     if content and action != "diff":
         print("snapshot: invalid flag: --content", file=sys.stderr)
+        raise typer.Exit(code=1)
+    if apply and action != "restore":
+        print("snapshot: invalid flag: --apply", file=sys.stderr)
         raise typer.Exit(code=1)
 
     try:
         root = get_working_dir().resolve()
+        operands = operands or []
 
         if action == "create":
-            if not sources:
+            if not operands:
                 print("snapshot: invalid arguments", file=sys.stderr)
                 raise typer.Exit(code=1)
-            ref = create_snapshot(root, sources)
-            print(f"snapshot: {ref.snapshot_id} ({ref.file_count} files, {ref.total_bytes} bytes)")
+            ref = create_snapshot(root, operands)
+            print(
+                f"snapshot: {ref.snapshot_id} "
+                f"({ref.file_count} files, {ref.total_bytes} bytes)"
+            )
 
         elif action == "list":
-            if sources or snapshot_id:
+            if operands:
                 print("snapshot: invalid arguments", file=sys.stderr)
                 raise typer.Exit(code=1)
             refs = list_snapshots(root)
@@ -1050,14 +1075,29 @@ def snapshot_command(
                 print("no snapshots")
             else:
                 for ref in refs:
-                    print(f"{ref.snapshot_id} {ref.file_count} files {ref.total_bytes} bytes")
+                    print(
+                        f"{ref.snapshot_id} {ref.file_count} files "
+                        f"{ref.total_bytes} bytes"
+                    )
 
         elif action == "diff":
-            if not snapshot_id or sources:
+            if len(operands) != 1:
                 print("snapshot: invalid arguments", file=sys.stderr)
                 raise typer.Exit(code=1)
-            report = render_snapshot_diff(root, snapshot_id, content=content)
+            report = render_snapshot_diff(root, operands[0], content=content)
             print(report, end="")
+
+        elif action == "restore":
+            if len(operands) < 2:
+                print("snapshot: invalid arguments", file=sys.stderr)
+                raise typer.Exit(code=1)
+            snapshot_id, paths = operands[0], operands[1:]
+            plan = plan_rollback(root, snapshot_id, paths)
+            if apply:
+                plan = apply_rollback(root, plan)
+            for operation in plan.operations:
+                print(f"{operation.action.upper()} {operation.path}")
+            print(f"{'applied' if apply else 'planned'}={len(plan.operations)}")
 
         else:
             print(f"snapshot: invalid action: {action}", file=sys.stderr)
@@ -1521,6 +1561,66 @@ def checks_verify(
         typer.echo(f"checks={len(results)} passed={passed} failed={failed}")
     if failed:
         raise typer.Exit(code=1)
+
+
+@lens_app.command("replay")
+def lens_replay(
+    run_ids: list[str] = typer.Argument(None, help="Exactly one RUN_ID"),  # noqa: B008
+) -> None:
+    """Print a recorded run, its evidence and its checks results."""
+    _configure_utf8_output()
+    run_ids = run_ids or []
+    if len(run_ids) != 1:
+        print("lens: invalid arguments", file=sys.stderr)
+        raise typer.Exit(code=1)
+
+    try:
+        for line in replay_lines(get_working_dir().resolve(), run_ids[0]):
+            print(line)
+    except PoseidonError as exc:
+        print(f"lens: {exc}", file=sys.stderr)
+        raise typer.Exit(code=1) from None
+
+
+@lens_app.command("live")
+def lens_live(
+    run: Annotated[
+        str | None, typer.Option("--run", help="Filter by exact run_id.")
+    ] = None,
+    from_start: Annotated[
+        bool, typer.Option("--from-start", help="Process existing events first.")
+    ] = False,
+    count: Annotated[
+        int, typer.Option("--count", help="Stop after N events; 0 runs forever.")
+    ] = 0,
+) -> None:
+    """Follow the journal tail and print new events read-only."""
+    _configure_utf8_output()
+    if count < 0:
+        print(f"lens: invalid count: {count}", file=sys.stderr)
+        raise typer.Exit(code=1)
+
+    try:
+        root = get_working_dir().resolve()
+        path = journal_path(root)
+        if not path.is_file():
+            raise PoseidonError("journal missing")
+        offset = 0 if from_start else path.stat().st_size
+        print(f"LIVE {run if run is not None else '*'}")
+        printed = 0
+        while True:
+            events, offset = _tail_once(path, offset, run)
+            for event in events:
+                printed += 1
+                print(format_event(printed, event))
+                if count and printed >= count:
+                    return
+            time.sleep(_LENS_POLL_SECONDS)
+    except KeyboardInterrupt:
+        return
+    except PoseidonError as exc:
+        print(f"lens: {exc}", file=sys.stderr)
+        raise typer.Exit(code=1) from None
 
 
 if __name__ == "__main__":

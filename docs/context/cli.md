@@ -4,7 +4,7 @@
 Typer-based command-line interface exposing Poseidon's phase orchestration, configuration, MCP management, model inspection, and environment diagnostics.
 
 ## Responsibilities
-- Parse CLI arguments and subcommands (`run`, `status`, `demo`, `tui`, `doctor`, `config`, `mcp`, `models`, `checks`, `workspace`, `clean`)
+- Parse CLI arguments and subcommands (`run`, `status`, `demo`, `tui`, `doctor`, `config`, `mcp`, `models`, `checks`, `snapshot`, `lens`, `workspace`, `clean`)
 - `workspace init|export|check` for the opt-in ICM/Obsidian mirror (US-004, certified)
 - Resolve execution config via ConfigManager (CLI > role > phase role > default precedence)
 - Launch PhaseRunner with resolved executor, model, phase, spec, and context
@@ -17,6 +17,9 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - **US-013 (certified): declarative checks sidecar** — `checks verify` loads the sibling `.checks.yaml`, wires the US-012 manifest and filtered journal events, and reports PASS/FAIL; read-only, no command execution, no core/LLM/OTel imports beyond the package initializer
 - **US-014 (certified): Goldfish override provenance flags** — `run --force --approved-by NAME [--override-reason TEXT]` forwards the Navigator identity/reason to `PhaseRunner.run` in both normal and API `--resume` paths; at the audit limit a missing/blank actor or provided blank reason fails closed through the existing `PoseidonError` exit-1 handler
 - **US-015 (certified): opt-in security posture doctor** — `doctor --security` appends deterministic, read-only rows for executor approval mode, policy enforcement, declared write scope, sandbox boundary and credential-like environment variable names; rows are only `pass`/`info`, never change exit readiness, and `doctor.py` performs no probes, writes, network/subprocess calls, integration imports or secret-value rendering
+- **US-016 (certified): local workspace snapshots** — `snapshot create|list|diff` captures explicitly selected files under ignored `.poseidon/snapshots/`, using content-addressed manifests, verified bytes, deterministic status reports and optional unified diffs without Git/network/subprocess
+- **US-017 (certified): selective snapshot rollback** — `snapshot restore ID PATH... [--apply]` plans individual changed-file restore/recreate/delete operations, dry-runs by default and writes only with `--apply` after full stale-plan/symlink/storage validation; unrelated files and snapshot storage stay unchanged, with per-file rather than whole-plan atomicity
+- **US-018: read-only run lens** — `lens replay RUN_ID` reconstructs one run from the journal with its evidence manifest and checks sidecar, and `lens live [--run ID] [--from-start] [--count N]` follows the tail; both are strictly read-only, offline and consume US-010/012/013 without reimplementing them
 
 ## Public interface
 - `poseidon` — Typer app entry point (`src/poseidon/main.py:app`)
@@ -32,6 +35,10 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `poseidon models check [--json] [--agents-dir PATH]` — Validate OpenCode role, Herdr and agent model references against `opencode models`; exit 0 all valid, 1 findings, 2 catalog/config error (US-008)
 - `poseidon checks verify <spec> [--manifest PATH] [--json]` — Verify the sibling `.checks.yaml`; exit 0 all pass, 1 findings (including `manifest not provided` or journal problems), 2 invalid input (`spec-missing`, `checks-missing`, `checks-invalid`, `manifest-invalid`) (US-013)
 - `poseidon workspace init|export [--force]|check` — Manage the opt-in ICM/Obsidian mirror (US-004)
+- `poseidon snapshot create PATH...|list|diff ID [--content]` — Create/list/diff verified local snapshots (US-016)
+- `poseidon snapshot restore ID PATH... [--apply]` — Preview or selectively apply changed-file rollback; dry-run by default (US-017)
+- `poseidon lens replay RUN_ID` — Print `RUN`, numbered events, `EVIDENCE`, `CHECKS` and `events=N skipped=M`; exit 0, or 1 with `lens: <detail>` (US-018)
+- `poseidon lens live [--run ID] [--from-start] [--count N]` — Follow the journal tail from the current end or from the start; `--count 0` runs until interrupt (US-018)
 
 ## Dependencies
 - Internal: orchestrator (PhaseRunner), config (ConfigManager), shared_kernel (types, utils, exceptions, console)
@@ -51,15 +58,17 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - Run: `poseidon --help` or `uv run poseidon --help`
 
 ## Gotchas / Observed tech debt
-- 1469 lines in single file; command handlers mixed with wizard logic
+- 1627 lines in single file; command handlers mixed with wizard logic
 - `_wizard_defaults`, `_prompt_executor`, `_bind_roles_to_executor` are internal helpers not tested in isolation
 - Herdr resume path (`--resume`) only works for `herdr` and `api` executors
 - `config.yaml` path resolution uses `get_working_dir()` which behaves differently in PyInstaller frozen mode
 - `status.py` reads recorded metadata only: drift report paths are confined to the resolved workspace before reading (`invalid-path` on absolute/traversal/symlink escapes); it never imports `poseidon.core`, `litellm` or OpenTelemetry
 - `doctor.py` uses `find_spec("litellm")` and OTel distribution metadata only, injects `shutil.which` from `main.py` for mock compatibility, and never imports, executes or contacts integrations
 - `security_checks` is a pure function over validated config, environment names and the working directory string: no `Path.resolve`, filesystem access, probes, writes, `poseidon.core` import or secret values; `main.py` calls it only with `--security` and never feeds its rows into `all_ok`
+- `snapshots.py` never follows symlinks or imports core/LiteLLM/OTel; `plan_rollback` is read-only and `apply_rollback` requires explicit changed-file paths, revalidates all operations before writing and never claims whole-plan transactions
 - `model_catalog.py` runs only `opencode models` (30 s timeout, argv, no shell), strips one `#variant` suffix for matching only, and never imports `poseidon.core`, LiteLLM or PhaseRunner
 - `checks verify` validates the spec name before existence (`checks-invalid` wins for a non-`.spec.md` name), always emits JSON for exit-2 input errors, and adds at most one `manifest` result for journal problems (`journal missing` / `no events for run_id`); `event_count == 0` skips the journal entirely
+- `lens.py` is a pure read/render module plus the module-private `_tail_once` byte-offset reader; it imports only `poseidon.checks`, `poseidon.evidence`, `poseidon.exceptions` and `poseidon.utils`, never creates `.poseidon`, and the CLI keeps the poll interval outside the contract
 
 ## Last updated
-2026-12-13 (skill 0.1.0)
+2026-12-16 (skill 0.1.0)
