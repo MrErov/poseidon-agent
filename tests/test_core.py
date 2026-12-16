@@ -33,6 +33,21 @@ def _response(content: str) -> SimpleNamespace:
     )
 
 
+def _tdd_evidence(content: str = "# Implementación TDD") -> str:
+    return (
+        "---\n"
+        "phase: tdd\n"
+        "test_plan: Verify Phase 2 evidence gate\n"
+        "tests:\n"
+        "  - name: test_phase_2\n"
+        "    path: tests/test_core.py\n"
+        "passed: true\n"
+        'timestamp: "2026-12-16T10:00:00Z"\n'
+        "---\n"
+        f"{content}\n"
+    )
+
+
 def _write_inputs(
     tmp_path: Path, phase: str = "1b", spec_name: str = "spec.md"
 ) -> tuple[Path, Path]:
@@ -533,13 +548,14 @@ def test_gatekeeper_allows_audited_spec_with_alias(
     (skills_dir / "03-tdd-cycle.md").write_text("Instrucciones TDD", encoding="utf-8")
 
     runner = _runner(tmp_path, monkeypatch, StringIO())
+    evidence = _tdd_evidence("TDD iniciado")
 
     with patch(
-        "poseidon.core.litellm.completion", return_value=_response("TDD iniciado")
+        "poseidon.core.litellm.completion", return_value=_response(evidence)
     ) as completion:
         result = runner.run("03-tdd-cycle", str(spec_file), "modelo")
 
-    assert result == "TDD iniciado"
+    assert result == evidence
     completion.assert_called_once()
 
 
@@ -606,13 +622,14 @@ def test_gatekeeper_allows_audited_spec(
     _, spec_file = _write_inputs(tmp_path, phase="2")
     spec_file.write_text(f"---\nstatus: {status}\n---\n# Especificación", encoding="utf-8")
     runner = _runner(tmp_path, monkeypatch, StringIO())
+    evidence = _tdd_evidence("TDD iniciado")
 
     with patch(
-        "poseidon.core.litellm.completion", return_value=_response("TDD iniciado")
+        "poseidon.core.litellm.completion", return_value=_response(evidence)
     ) as completion:
         result = runner.run("2", str(spec_file), "modelo")
 
-    assert result == "TDD iniciado"
+    assert result == evidence
     completion.assert_called_once()
 
 
@@ -859,9 +876,10 @@ def test_tdd_phase_transitions_audited_spec_to_implemented(
     )
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
+    evidence = _tdd_evidence("# Implementación TDD")
 
     with patch(
-        "poseidon.core.litellm.completion", return_value=_response("# Implementación TDD")
+        "poseidon.core.litellm.completion", return_value=_response(evidence)
     ) as completion:
         runner.run("2", str(spec_file), "modelo")
 
@@ -873,6 +891,9 @@ def test_tdd_phase_transitions_audited_spec_to_implemented(
     prompt = completion.call_args.kwargs["messages"][1]["content"]
     assert "Do not change 'status'" in prompt
     assert "Poseidon will apply the state transition itself" in prompt
+    assert (spec_file.parent / "US-002.tdd.1.md").read_text(
+        encoding="utf-8"
+    ) == evidence
 
 
 def test_tdd_phase_allows_reentry_on_implemented_spec(
@@ -886,14 +907,18 @@ def test_tdd_phase_allows_reentry_on_implemented_spec(
     )
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
+    evidence = _tdd_evidence("# TDD reentry")
 
     with patch(
-        "poseidon.core.litellm.completion", return_value=_response("# TDD reentry")
+        "poseidon.core.litellm.completion", return_value=_response(evidence)
     ):
         runner.run("2", str(spec_file), "modelo")
 
     assert "status: implemented" in spec_file.read_text(encoding="utf-8")
     assert "already in status: implemented" in output.getvalue()
+    assert (spec_file.parent / "US-002.tdd.1.md").read_text(
+        encoding="utf-8"
+    ) == evidence
 
 
 def test_tdd_phase_tolerates_agent_applied_implemented_status(
@@ -905,18 +930,22 @@ def test_tdd_phase_tolerates_agent_applied_implemented_status(
     )
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
+    evidence = _tdd_evidence("# Implementación TDD")
 
     def _agent_edits_spec(*args, **kwargs):
         spec_file.write_text(
             "---\nstatus: implemented\n---\n# US-002\n", encoding="utf-8"
         )
-        return _response("# Implementación TDD")
+        return _response(evidence)
 
     with patch("poseidon.core.litellm.completion", side_effect=_agent_edits_spec):
         runner.run("2", str(spec_file), "modelo")
 
     assert "status: implemented" in spec_file.read_text(encoding="utf-8")
     assert "Poseidon did not rewrite it" in output.getvalue()
+    assert (spec_file.parent / "US-002.tdd.1.md").read_text(
+        encoding="utf-8"
+    ) == evidence
 
 
 def test_drift_certifies_implemented_spec(

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from datetime import datetime
 from typing import Any
 
 import yaml
@@ -13,7 +15,9 @@ from poseidon.types import _split_frontmatter
 _SPEC = "spec"
 _GOLDFISH = "goldfish"
 _DRIFT = "drift"
-_VALIDATED_KINDS = frozenset({_SPEC, _GOLDFISH, _DRIFT})
+_TDD = "tdd"
+_VALIDATED_KINDS = frozenset({_SPEC, _GOLDFISH, _DRIFT, _TDD})
+_TIMESTAMP_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 _VERDICTS = {
     _GOLDFISH: frozenset({"audited", "rejected"}),
     _DRIFT: frozenset({"no-drift", "drifted", "drifted-accepted"}),
@@ -45,11 +49,56 @@ def _effective_verdict(frontmatter: dict[str, Any]) -> str | None:
     return None
 
 
+def _validate_tdd(frontmatter: dict[str, Any]) -> None:
+    phase = frontmatter.get("phase")
+    if not isinstance(phase, str):
+        raise ArtifactValidationError("missing phase")
+    if phase != _TDD:
+        raise ArtifactValidationError("phase must be tdd")
+
+    test_plan = frontmatter.get("test_plan")
+    if not isinstance(test_plan, str):
+        raise ArtifactValidationError("missing test_plan")
+    if not test_plan.strip():
+        raise ArtifactValidationError("empty test_plan")
+
+    tests = frontmatter.get("tests")
+    if not isinstance(tests, list):
+        raise ArtifactValidationError("missing tests")
+    if not tests:
+        raise ArtifactValidationError("empty tests")
+    for entry in tests:
+        if not isinstance(entry, dict):
+            raise ArtifactValidationError("invalid test entry")
+        name = entry.get("name")
+        path = entry.get("path")
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or not isinstance(path, str)
+            or not path.strip()
+        ):
+            raise ArtifactValidationError("invalid test entry")
+
+    if frontmatter.get("passed") is not True:
+        raise ArtifactValidationError("tests not passed")
+
+    timestamp = frontmatter.get("timestamp")
+    if not isinstance(timestamp, str):
+        raise ArtifactValidationError("missing timestamp")
+    if not _TIMESTAMP_PATTERN.fullmatch(timestamp):
+        raise ArtifactValidationError("invalid timestamp")
+    try:
+        datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError as exc:
+        raise ArtifactValidationError("invalid timestamp") from exc
+
+
 def validate_api_artifact(phase_kind: str, content: str) -> None:
     """Reject responses that are not valid artifacts for the resolved phase kind.
 
     The function is pure: it only inspects ``content``. Phase kinds other than
-    ``spec``, ``goldfish`` and ``drift`` are a deliberate no-op.
+    ``spec``, ``goldfish``, ``drift`` and ``tdd`` are a deliberate no-op.
     """
     if phase_kind not in _VALIDATED_KINDS:
         return
@@ -83,6 +132,10 @@ def validate_api_artifact(phase_kind: str, content: str) -> None:
             or data.get("drift_report") != "pending"
         ):
             raise ArtifactValidationError("invalid reset metadata")
+        return
+
+    if phase_kind == _TDD:
+        _validate_tdd(data)
         return
 
     verdict = _effective_verdict(data)

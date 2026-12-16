@@ -585,7 +585,8 @@ class PhaseRunner:
 
         artifact_path = (
             self._artifact_path(phase_kind, spec_file, context_file)
-            if executor == "herdr" or executor in _LOCAL_EXECUTORS
+            if phase_kind != "tdd"
+            and (executor == "herdr" or executor in _LOCAL_EXECUTORS)
             else None
         )
 
@@ -918,7 +919,7 @@ class PhaseRunner:
         spec_path: Path | None,
         context_path: Path | None,
     ) -> Path | None:
-        if phase_kind not in {"spec", "goldfish", "odd", "drift"}:
+        if phase_kind not in {"spec", "goldfish", "odd", "drift", "tdd"}:
             return None
 
         spec_name = self._spec_name(spec_path, context_path)
@@ -937,6 +938,9 @@ class PhaseRunner:
             return specs_dir / f"{spec_name}.audit.{audit_number}.md"
         if phase_kind == "odd":
             return specs_dir / f"{spec_name}.observation.md"
+        if phase_kind == "tdd":
+            tdd_number = self._next_tdd_number(specs_dir, spec_name)
+            return specs_dir / f"{spec_name}.tdd.{tdd_number}.md"
         drift_number = self._next_drift_number(specs_dir, spec_name)
         return specs_dir / f"{spec_name}.drift.{drift_number}.md"
 
@@ -1067,6 +1071,10 @@ class PhaseRunner:
     @staticmethod
     def _next_audit_number(specs_dir: Path, spec_name: str) -> int:
         return PhaseRunner._next_artifact_number(specs_dir, spec_name, "audit")
+
+    @staticmethod
+    def _next_tdd_number(specs_dir: Path, spec_name: str) -> int:
+        return PhaseRunner._next_artifact_number(specs_dir, spec_name, "tdd")
 
     @staticmethod
     def _next_drift_number(specs_dir: Path, spec_name: str) -> int:

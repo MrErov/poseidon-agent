@@ -11,6 +11,36 @@ _FRONTMATTER_CONTRACTS = {
     "drift": "effective_verdict: <no-drift | drifted | drifted-accepted>",
 }
 
+_SPEC_OWNERSHIP_BLOCK = (
+    "--- POSEIDON SPEC OWNERSHIP ---\n"
+    "Do not change 'status', 'goldfish_audit', or "
+    "'drift_report' in the spec frontmatter.\n"
+    "Poseidon will apply the state transition itself."
+)
+
+_TDD_SPEC_OWNERSHIP_BLOCK = (
+    "--- POSEIDON SPEC OWNERSHIP ---\n"
+    "Your response must begin with YAML frontmatter containing these required "
+    "fields (extra keys allowed):\n"
+    "phase: tdd\n"
+    "test_plan: <non-empty string>\n"
+    "tests:\n"
+    "  - name: <non-empty string>\n"
+    "    path: <non-empty string>\n"
+    "passed: true\n"
+    "timestamp: <YYYY-MM-DDTHH:MM:SSZ>\n"
+    "Use exactly these field names; Poseidon validates them:\n"
+    "- phase must be exactly tdd (case-sensitive)\n"
+    "- test_plan must be a non-empty string\n"
+    "- tests must be a non-empty list of mappings, each with non-empty string "
+    "name and path\n"
+    "- passed must be the YAML boolean true\n"
+    "- timestamp must match YYYY-MM-DDTHH:MM:SSZ and be a valid UTC date-time\n"
+    "Do not change 'status', 'goldfish_audit', or "
+    "'drift_report' in the spec frontmatter.\n"
+    "Poseidon will apply the state transition itself."
+)
+
 
 class PromptBuilder:
     """Build the message list (hot memory) for one run."""
@@ -76,12 +106,10 @@ class PromptBuilder:
             )
             blocks.append("\n".join(artifact_lines))
         elif preserve_spec_state:
-            blocks.append(
-                "--- POSEIDON SPEC OWNERSHIP ---\n"
-                "Do not change 'status', 'goldfish_audit', or "
-                "'drift_report' in the spec frontmatter.\n"
-                "Poseidon will apply the state transition itself."
-            )
+            if phase_kind == "tdd":
+                blocks.append(_TDD_SPEC_OWNERSHIP_BLOCK)
+            else:
+                blocks.append(_SPEC_OWNERSHIP_BLOCK)
         if graph_context:
             blocks.append(
                 "--- CODE GRAPH START (Graphify MCP) ---\n"

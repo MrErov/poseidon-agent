@@ -273,7 +273,7 @@ def test_validator_accepts_valid_artifacts(phase_kind: str, content: str) -> Non
     assert validate_api_artifact(phase_kind, content) is None
 
 
-@pytest.mark.parametrize("phase_kind", ["odd", "tdd", "2", "context", "unknown"])
+@pytest.mark.parametrize("phase_kind", ["odd", "2", "context", "unknown"])
 def test_validator_passes_through_other_phase_kinds(phase_kind: str) -> None:
     assert validate_api_artifact(phase_kind, "") is None
     assert validate_api_artifact(phase_kind, '{"tool": "read"}') is None
@@ -629,13 +629,26 @@ def test_odd_plain_observation_still_saves(
     assert _frontmatter(spec)["status"] == "implemented"
 
 
-def test_phase_2_plain_response_still_marks_implemented(
+def test_phase_2_valid_evidence_marks_implemented(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _phase_file(tmp_path, "2")
     spec = _spec(tmp_path, AUDITED_SPEC)
     runner = _runner(tmp_path, monkeypatch)
+    evidence = (
+        "---\n"
+        "phase: tdd\n"
+        "test_plan: Verify Phase 2 evidence gate\n"
+        "tests:\n"
+        "  - name: test_phase_2_valid_evidence_marks_implemented\n"
+        "    path: tests/test_artifact_contract.py\n"
+        "passed: true\n"
+        'timestamp: "2026-12-16T10:00:00Z"\n'
+        "---\n"
+        "# TDD evidence\n"
+    )
 
-    _run(runner, "2", spec, "TDD iniciado")
+    _run(runner, "2", spec, evidence)
 
     assert _frontmatter(spec)["status"] == "implemented"
+    assert (spec.parent / "US-019.tdd.1.md").read_text(encoding="utf-8") == evidence
