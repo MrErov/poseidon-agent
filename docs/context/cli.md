@@ -22,6 +22,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - **US-018: read-only run lens** — `lens replay RUN_ID` reconstructs one run from the journal with its evidence manifest and checks sidecar, and `lens live [--run ID] [--from-start] [--count N]` follows the tail; both are strictly read-only, offline and consume US-010/012/013 without reimplementing them
 - **US-019: artifact integrity for the API executor** — phase 1a/1b/4 API responses are validated before writing: frontmatter, spec `status: draft` with pending audit/drift metadata, Goldfish/drift verdict, and tool-call envelope rejection; on failure nothing is written, no transition occurs, `run` exits 1 with `Error: artifact invalid: <detail>`, and the US-012 manifest records `ArtifactValidationError` with `artifact_path`/`artifact_hash` null
 - **US-021: historical evidence and Lens CI signal** — `lens replay` verifies immutable historical evidence (structure, provenance, event chain), reports post-run changes of mutable spec/config/artifact files as `EVIDENCE ok historical: <names>` in fixed order, counts only declared sidecar checks (no synthetic `manifest` result), and exits 1 when evidence is missing/invalid or a declared check fails/invalidates; `poseidon checks verify` keeps its default behavior
+- **US-025 (certified): read-only OpenCode provisioning plan** — `provision plan [--json]` inspects only repo-local `config.yaml`, `opencode.json`/`opencode.jsonc` and `.meta-skills/` against bundled canonical skills; deterministic human/JSON output with fixed action/status/reason/hash vocabulary, no writes/network/subprocess/global config/vault reads, and no secret or permission-token disclosure
 
 ## Public interface
 - `poseidon` — Typer app entry point (`src/poseidon/main.py:app`)
@@ -41,6 +42,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `poseidon snapshot restore ID PATH... [--apply]` — Preview or selectively apply changed-file rollback; dry-run by default (US-017)
 - `poseidon lens replay RUN_ID` — Print `RUN`, numbered events, `EVIDENCE` (`ok`, `ok historical: <names>`, `invalid: <detail>` or `missing`), `CHECKS` (declared checks only: `ok`, `failed`, `missing`, `invalid: <detail>` or `skipped`) and `events=N skipped=M`; exit 0 when evidence is ok (plain or historical) and checks are not failed/invalid, otherwise 1; `lens: <detail>` errors exit 1 on stderr (US-018, US-021)
 - `poseidon lens live [--run ID] [--from-start] [--count N]` — Follow the journal tail from the current end or from the start; `--count 0` runs until interrupt (US-018)
+- `poseidon provision plan [--json]` — Read-only OpenCode onboarding plan for the current repository; exit 0 when a plan is emitted (including `unsupported` items), 1 on failure with fixed one-line stderr, 2 on Typer usage errors (US-025)
 
 ## Dependencies
 - Internal: orchestrator (PhaseRunner), config (ConfigManager), shared_kernel (types, utils, exceptions, console)
@@ -72,6 +74,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `checks verify` validates the spec name before existence (`checks-invalid` wins for a non-`.spec.md` name), always emits JSON for exit-2 input errors, and adds at most one `manifest` result for journal problems (`journal missing` / `no events for run_id`); `event_count == 0` skips the journal entirely
 - `lens.py` is a pure read/render module plus the module-private `_tail_once` byte-offset reader; it imports only `poseidon.checks`, `poseidon.evidence`, `poseidon.exceptions` and `poseidon.utils`, never creates `.poseidon`, and the CLI keeps the poll interval outside the contract
 - `lens.py` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)` inside `replay_report`/`replay_lines`, so historical content changes are informational for `EVIDENCE` and the synthetic `manifest` check is never counted in `CHECKS`; `ReplayReport(lines, exit_code)` is the machine signal consumed by `lens replay`
+- `provision.py` lstat-checks only fixed repo-relative targets (no symlink following), resolves canonical skills from package data `poseidon/.meta-skills/` then source-checkout repo root, and never renders file contents, exception text, env/config values, absolute paths or resolved `which` paths; it imports stdlib plus `poseidon.config_manager`, no network/subprocess/core/LLM/OTel calls
 
 ## Last updated
-2026-12-16 (skill 0.1.0)
+2026-12-17 (skill 0.1.0)

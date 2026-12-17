@@ -58,6 +58,12 @@ from poseidon.model_catalog import (
     evaluate,
     fetch_catalog,
 )
+from poseidon.provision import (
+    ProvisionError,
+    build_plan,
+    render_plan,
+    render_plan_json,
+)
 from poseidon.snapshots import (
     apply_rollback,
     create_snapshot,
@@ -145,6 +151,36 @@ lens_app = typer.Typer(
     add_completion=False,
 )
 app.add_typer(lens_app, name="lens")
+
+# Provision command group
+provision_app = typer.Typer(
+    name="provision",
+    help="Inspect onboarding targets without writing anything.",
+    add_completion=False,
+)
+app.add_typer(provision_app, name="provision")
+
+
+@provision_app.command("plan")
+def provision_plan_command(
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit the plan as deterministic JSON."),
+    ] = False,
+) -> None:
+    """Show the read-only OpenCode provisioning plan for this repository."""
+    _configure_utf8_output()
+    try:
+        plan = build_plan()
+        output = render_plan_json(plan) if json_output else render_plan(plan)
+    except ProvisionError:
+        typer.echo("Error: provision plan: canonical skills unavailable", err=True)
+        raise typer.Exit(code=1) from None
+    except Exception:
+        typer.echo("Error: provision plan: unexpected failure", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(output, nl=not json_output)
+
 
 _LENS_POLL_SECONDS = 0.2
 
