@@ -6,7 +6,7 @@ PromptBuilder constructs the message list (hot memory) for a phase run from cold
 ## Responsibilities
 - Build message list with system prompt (cold memory) and user prompt (intro + context + artifact ownership + graph context + specification)
 - Format messages for CLI stdin delivery (`format_for_cli`)
-- Fetch Graphify MCP context for spec/goldfish phases when `GRAPHIFY_MCP_URL` is set
+- Fetch Graphify MCP context for `spec`/`goldfish` phases when `GRAPHIFY_MCP_URL` and `GRAPHIFY_MCP_TOKEN` are set
 - Support API session resume by prepending prior message history (excluding system message)
 
 ## Public interface
@@ -16,7 +16,7 @@ PromptBuilder constructs the message list (hot memory) for a phase run from cold
 - `fetch_graph_context_if_needed(phase_kind, spec_file, context_file)` — Returns Graphify context string or empty
 
 ## Dependencies
-- Internal: shared_kernel (utils.get_working_dir), mcp_client (fetch_graph_context)
+- Internal: shared_kernel (utils.get_working_dir), mcp_client (fetch_graph_context -> version.get_version)
 - External: pathlib, os
 
 ## Persistence / State
@@ -31,8 +31,8 @@ PromptBuilder constructs the message list (hot memory) for a phase run from cold
 ## Gotchas / Observed tech debt
 - Artifact ownership instructions hardcoded per `phase_kind` (only `drift` has frontmatter contract)
 - `preserve_spec_state` adds "do not change status/goldfish_audit/drift_report" instruction for TDD phase
-- Graphify MCP integration uses raw HTTP via `mcp_client.fetch_graph_context`; no retry/timeout config
+- Graphify MCP integration is opt-in (URL + token required): Streamable HTTP JSON-RPC 2.0 `initialize` -> `notifications/initialized` -> `tools/call query_graph`, 10 s per-request timeout, JSON/SSE parsing, tolerant failure returns empty without logging; no retries or session reconnection
 - Resumed messages filtering removes system role to avoid duplication; assumes first message is system
 
 ## Last updated
-2026-12-04 (skill 0.1.0)
+2026-12-17 (skill 0.1.0)
