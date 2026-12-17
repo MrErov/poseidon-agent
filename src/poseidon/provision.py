@@ -7,12 +7,19 @@ import json
 import os
 import shutil
 import stat
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poseidon.config_manager import ConfigError, ConfigManager, ConfigValidationError
+from poseidon.config_manager import (
+    ConfigError,
+    ConfigManager,
+    ConfigValidationError,
+    create_default_config,
+    save_config,
+)
 
 SCHEMA_VERSION = 1
 CLIENT = "opencode"
@@ -31,13 +38,20 @@ _SKILLS_DIR = ".meta-skills"
 
 __all__ = [
     "CLIENT",
+    "ProvisionApplyItem",
+    "ProvisionApplyResult",
     "ProvisionError",
     "ProvisionItem",
     "ProvisionPlan",
     "SCHEMA_VERSION",
     "SKILL_FILES",
+    "apply_plan",
+    "apply_to_dict",
     "build_plan",
     "plan_to_dict",
+    "preview_apply",
+    "render_apply",
+    "render_apply_json",
     "render_plan",
     "render_plan_json",
 ]
@@ -66,6 +80,43 @@ class ProvisionPlan:
     client: str = CLIENT
     binary: str = "missing"
     items: tuple[ProvisionItem, ...] = ()
+
+
+@dataclass(frozen=True)
+class ProvisionApplyItem:
+    """One managed target in a provisioning preview or applied result."""
+
+    action: str
+    status: str
+    path: str
+    reason: str
+    source_sha256: str | None
+    backup_path: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProvisionApplyResult:
+    """Deterministic provisioning preview or successful apply result."""
+
+    schema_version: int = SCHEMA_VERSION
+    client: str = CLIENT
+    binary: str = "missing"
+    mode: str = "preview"
+    changed: int = 0
+    items: tuple[ProvisionApplyItem, ...] = ()
+
+
+@dataclass(frozen=True)
+class _ApplyOperation:
+    """One fully prevalidated write operation."""
+
+    item: ProvisionItem
+    target: Path
+    data: bytes | None
+    previous: bytes | None = None
+    backup_path: str | None = None
+    backup_target: Path | None = None
+    backup_exists: bool = False
 
 
 def _item(
@@ -455,3 +506,268 @@ def render_plan_json(plan: ProvisionPlan) -> str:
     """Render the plan as deterministic JSON plus one trailing newline."""
 
     return json.dumps(plan_to_dict(plan), indent=2, sort_keys=True) + "\n"
+
+
+def _apply_result(
+    plan: ProvisionPlan,
+    *,
+    mode: str,
+    changed: int,
+    backup_paths: dict[str, str] | None = None,
+) -> ProvisionApplyResult:
+    backups = backup_paths or {}
+    items = tuple(
+        ProvisionApplyItem(
+            action=item.action,
+            status=item.status,
+            path=item.path,
+            reason=item.reason,
+            source_sha256=item.source_sha256,
+            backup_path=backups.get(item.path),
+        )
+        for item in plan.items
+    )
+    return ProvisionApplyResult(
+        binary=plan.binary,
+        mode=mode,
+        changed=changed,
+        items=items,
+    )
+
+
+def preview_apply(plan: ProvisionPlan) -> ProvisionApplyResult:
+    """Return the read-only apply preview for an existing plan."""
+
+    changed = sum(item.action in {"create", "update"} for item in plan.items)
+    return _apply_result(plan, mode="preview", changed=changed)
+
+
+def apply_to_dict(result: ProvisionApplyResult) -> dict[str, Any]:
+    """Return the exact JSON-serializable apply payload."""
+
+    return {
+        "binary": result.binary,
+        "changed": result.changed,
+        "client": result.client,
+        "items": [
+            {
+                "action": item.action,
+                "backup_path": item.backup_path,
+                "path": item.path,
+                "reason": item.reason,
+                "source_sha256": item.source_sha256,
+                "status": item.status,
+            }
+            for item in result.items
+        ],
+        "mode": result.mode,
+        "schema_version": result.schema_version,
+    }
+
+
+def render_apply(result: ProvisionApplyResult) -> str:
+    """Render a provisioning preview or applied result as plain text."""
+
+    preview = result.mode == "preview"
+    header = (
+        "Provision apply preview (read-only) for opencode"
+        if preview
+        else "Provision apply for opencode"
+    )
+    lines = [header, f"opencode binary: {result.binary}"]
+    for item in result.items:
+        line = f"{item.action.upper()} {item.path}: {item.reason}"
+        if item.source_sha256 is not None:
+            line += f" (sha256={item.source_sha256})"
+        if item.backup_path is not None:
+            line += f" backup={item.backup_path}"
+        lines.append(line)
+    lines.append(f"{'planned' if preview else 'applied'}={result.changed}")
+    return "\n".join(lines)
+
+
+def render_apply_json(result: ProvisionApplyResult) -> str:
+    """Render an apply result as deterministic JSON plus one newline."""
+
+    return json.dumps(apply_to_dict(result), indent=2, sort_keys=True) + "\n"
+
+
+def _validate_apply_root(root: Path) -> None:
+    try:
+        mode = os.lstat(root).st_mode
+    except OSError:
+        raise ProvisionError("invalid root") from None
+    if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+        raise ProvisionError("invalid root")
+
+
+def _validate_target_parent(root: Path, item: ProvisionItem, target: Path) -> None:
+    try:
+        mode = os.lstat(target.parent).st_mode
+    except FileNotFoundError:
+        if item.action == "create" and target.parent == root / _SKILLS_DIR:
+            return
+        raise ProvisionError(f"stale plan: {item.path}") from None
+    except OSError:
+        raise ProvisionError(f"stale plan: {item.path}") from None
+    if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+        raise ProvisionError(f"stale plan: {item.path}")
+
+
+def _validate_backup(
+    root: Path,
+    backup_path: str,
+    backup_target: Path,
+    previous: bytes,
+) -> bool:
+    current = root
+    for part in Path(backup_path).parts[:-1]:
+        current = current / part
+        try:
+            mode = os.lstat(current).st_mode
+        except FileNotFoundError:
+            break
+        except OSError:
+            raise ProvisionError("unsafe backup root") from None
+        if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+            raise ProvisionError("unsafe backup root")
+    try:
+        mode = os.lstat(backup_target).st_mode
+    except FileNotFoundError:
+        return False
+    except OSError:
+        raise ProvisionError(f"backup conflict: {backup_path}") from None
+    if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+        raise ProvisionError(f"backup conflict: {backup_path}")
+    try:
+        existing = _read_bytes(backup_target)
+    except OSError:
+        raise ProvisionError(f"backup conflict: {backup_path}") from None
+    if existing != previous:
+        raise ProvisionError(f"backup conflict: {backup_path}")
+    return True
+
+
+def _skill_name(path: str) -> str:
+    return path.rsplit("/", 1)[-1]
+
+
+def _prepare_apply(root: Path, plan: ProvisionPlan) -> list[_ApplyOperation]:
+    operations: list[_ApplyOperation] = []
+    for item in plan.items:
+        if item.action == "unchanged":
+            continue
+        target = root / item.path
+        _validate_target_parent(root, item, target)
+        if item.action == "create":
+            try:
+                os.lstat(target)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                raise ProvisionError(f"stale plan: {item.path}") from None
+            else:
+                raise ProvisionError(f"stale plan: {item.path}")
+            if item.path == _CONFIG_FILE:
+                data = None
+            elif item.path == _OPENCODE_JSON:
+                data = b"{}\n"
+            else:
+                data = _read_canonical_skill(_skill_name(item.path))
+            operations.append(_ApplyOperation(item=item, target=target, data=data))
+            continue
+
+        state, previous = _read_regular(target)
+        if (
+            state != "regular"
+            or previous is None
+            or item.source_sha256 is None
+            or _digest(previous) != item.source_sha256
+        ):
+            raise ProvisionError(f"stale plan: {item.path}")
+        data = _read_canonical_skill(_skill_name(item.path))
+        backup_path = f".poseidon/provision-backups/{item.source_sha256}/{item.path}"
+        backup_target = root / backup_path
+        backup_exists = _validate_backup(root, backup_path, backup_target, previous)
+        operations.append(
+            _ApplyOperation(
+                item=item,
+                target=target,
+                data=data,
+                previous=previous,
+                backup_path=backup_path,
+                backup_target=backup_target,
+                backup_exists=backup_exists,
+            )
+        )
+    return operations
+
+
+def _atomic_write(path: Path, data: bytes, *, kind: str, label: str) -> None:
+    temp_name: str | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp_name = tempfile.mkstemp(
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            dir=path.parent,
+        )
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.replace(temp_name, path)
+        temp_name = None
+    except OSError as exc:
+        if temp_name is not None:
+            try:
+                Path(temp_name).unlink()
+            except OSError:
+                pass
+        raise ProvisionError(f"{kind} failed: {label}") from exc
+
+
+def apply_plan(
+    root: Path | str | None = None,
+    *,
+    which: Callable[[str], str | None] | None = None,
+) -> ProvisionApplyResult:
+    """Apply a freshly rebuilt provisioning plan after full prevalidation."""
+
+    root_path = Path(root) if root is not None else Path.cwd()
+    _validate_apply_root(root_path)
+    plan = build_plan(root_path, which=which)
+    if any(item.action == "unsupported" for item in plan.items):
+        raise ProvisionError("unsupported items present")
+    operations = _prepare_apply(root_path, plan)
+    for operation in operations:
+        if operation.backup_target is not None and not operation.backup_exists:
+            if operation.previous is None:
+                raise ProvisionError("unexpected failure")
+            _atomic_write(
+                operation.backup_target,
+                operation.previous,
+                kind="backup",
+                label=operation.item.path,
+            )
+        if operation.data is None:
+            try:
+                save_config(create_default_config(), operation.target)
+            except OSError as exc:
+                raise ProvisionError(f"write failed: {operation.item.path}") from exc
+        else:
+            _atomic_write(
+                operation.target,
+                operation.data,
+                kind="write",
+                label=operation.item.path,
+            )
+    backup_paths = {
+        operation.item.path: operation.backup_path
+        for operation in operations
+        if operation.backup_path is not None
+    }
+    return _apply_result(
+        plan,
+        mode="applied",
+        changed=len(operations),
+        backup_paths=backup_paths,
+    )

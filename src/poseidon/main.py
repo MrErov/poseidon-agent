@@ -60,7 +60,11 @@ from poseidon.model_catalog import (
 )
 from poseidon.provision import (
     ProvisionError,
+    apply_plan,
     build_plan,
+    preview_apply,
+    render_apply,
+    render_apply_json,
     render_plan,
     render_plan_json,
 )
@@ -178,6 +182,31 @@ def provision_plan_command(
         raise typer.Exit(code=1) from None
     except Exception:
         typer.echo("Error: provision plan: unexpected failure", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(output, nl=not json_output)
+
+
+@provision_app.command("apply")
+def provision_apply_command(
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit the result as deterministic JSON."),
+    ] = False,
+    apply_changes: Annotated[
+        bool,
+        typer.Option("--apply", help="Write the validated create/update items."),
+    ] = False,
+) -> None:
+    """Preview or apply the repo-local OpenCode provisioning plan."""
+    _configure_utf8_output()
+    try:
+        result = apply_plan() if apply_changes else preview_apply(build_plan())
+        output = render_apply_json(result) if json_output else render_apply(result)
+    except ProvisionError as exc:
+        typer.echo(f"Error: provision apply: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    except Exception:
+        typer.echo("Error: provision apply: unexpected failure", err=True)
         raise typer.Exit(code=1) from None
     typer.echo(output, nl=not json_output)
 
