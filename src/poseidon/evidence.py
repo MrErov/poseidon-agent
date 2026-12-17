@@ -370,8 +370,13 @@ def verify_run_manifest(
     *,
     root: Path = Path("."),
     events: Iterable[dict[str, Any]] | None = None,
+    historical: bool = False,
 ) -> list[str]:
-    """Return content problems for a manifest; never raises."""
+    """Return content problems for a manifest; never raises.
+
+    ``historical=True`` omits only the three content ``hash mismatch``
+    results for spec/config/artifact; every other problem is unchanged.
+    """
     try:
         problem = _structural_problem(manifest)
         if problem is not None:
@@ -394,7 +399,7 @@ def verify_run_manifest(
             if expected is None:
                 problems.append(f"missing hash: {name}")
                 continue
-            if hash_file(file_path) != expected:
+            if hash_file(file_path) != expected and not historical:
                 problems.append(f"hash mismatch: {name}")
 
         if events is not None:
@@ -414,11 +419,38 @@ def verify_run_manifest(
         return _invalid(f"unexpected error: {exc}")
 
 
+def historical_changes(
+    manifest: dict[str, Any], *, root: Path = Path(".")
+) -> list[str]:
+    """Return mutable inputs whose content differs, in fixed order; never raises."""
+    try:
+        if not isinstance(manifest, dict):
+            return []
+        base = Path(root)
+        changed: list[str] = []
+        for name in ("spec", "config", "artifact"):
+            path = manifest.get(f"{name}_path")
+            expected = manifest.get(f"{name}_hash")
+            if not isinstance(path, str):
+                continue
+            if not isinstance(expected, str) or not _HEX64_RE.fullmatch(expected):
+                continue
+            file_path = base / path
+            if not file_path.is_file():
+                continue
+            if hash_file(file_path) != expected:
+                changed.append(name)
+        return changed
+    except Exception:  # Contract: listing never raises.
+        return []
+
+
 __all__ = [
     "build_human_override",
     "build_run_manifest",
     "hash_event_chain",
     "hash_file",
+    "historical_changes",
     "verify_run_manifest",
     "write_run_manifest",
 ]

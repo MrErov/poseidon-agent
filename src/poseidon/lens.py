@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ from poseidon.checks import (
     load_checks,
     verify_checks,
 )
-from poseidon.evidence import verify_run_manifest
+from poseidon.evidence import historical_changes, verify_run_manifest
 from poseidon.exceptions import PoseidonError
 from poseidon.utils import validate_event
 
@@ -91,7 +92,11 @@ def format_event(number: int, event: dict[str, Any]) -> str:
 
 
 def read_manifest(
-    root: str | Path, run_id: str, events: list[dict[str, Any]]
+    root: str | Path,
+    run_id: str,
+    events: list[dict[str, Any]],
+    *,
+    historical: bool = False,
 ) -> tuple[dict[str, Any] | None, str]:
     """Return the parsed manifest (if any) and the EVIDENCE output line."""
     path = Path(root) / EVIDENCE_RELATIVE / f"{run_id}.json"
@@ -103,10 +108,16 @@ def read_manifest(
         return None, "EVIDENCE invalid: manifest unreadable"
     if not isinstance(data, dict):
         return None, "EVIDENCE invalid: manifest unreadable"
-    problems = verify_run_manifest(data, root=Path(root), events=events)
-    if not problems:
-        return data, "EVIDENCE ok"
-    return data, "EVIDENCE invalid: " + "; ".join(problems)
+    problems = verify_run_manifest(
+        data, root=Path(root), events=events, historical=historical
+    )
+    if problems:
+        return data, "EVIDENCE invalid: " + "; ".join(problems)
+    if historical:
+        changed = historical_changes(data, root=Path(root))
+        if changed:
+            return data, "EVIDENCE ok historical: " + ", ".join(changed)
+    return data, "EVIDENCE ok"
 
 
 def _usable_spec_path(value: Any) -> bool:
@@ -143,6 +154,7 @@ def checks_lines(
         spec_path=Path(root) / spec_path,
         manifest=manifest,
         events=events,
+        include_manifest_check=False,
     )
     lines: list[str] = []
     passed = failed = 0
@@ -159,17 +171,40 @@ def checks_lines(
     return lines
 
 
-def replay_lines(root: str | Path, run_id: str) -> list[str]:
-    """Build the full replay output for one run."""
+@dataclass(frozen=True)
+class ReplayReport:
+    """Machine signal for one replay: output lines and contracted exit code."""
+
+    lines: list[str]
+    exit_code: int
+
+
+def replay_report(root: str | Path, run_id: str) -> ReplayReport:
+    """Build the full replay output and exit code for one run."""
     events, skipped = read_run_events(root, run_id)
-    manifest, evidence = read_manifest(root, run_id, events)
-    return [
+    manifest, evidence = read_manifest(root, run_id, events, historical=True)
+    checks = checks_lines(root, manifest, events)
+    lines = [
         f"RUN {run_id}",
         *(format_event(number, event) for number, event in enumerate(events, 1)),
         evidence,
-        *checks_lines(root, manifest, events),
+        *checks,
         f"events={len(events)} skipped={skipped}",
     ]
+    evidence_ok = evidence == "EVIDENCE ok" or evidence.startswith(
+        "EVIDENCE ok historical: "
+    )
+    checks_failed = any(
+        line.startswith("CHECKS failed") or line.startswith("CHECKS invalid:")
+        for line in checks
+    )
+    exit_code = 0 if evidence_ok and not checks_failed else 1
+    return ReplayReport(lines=lines, exit_code=exit_code)
+
+
+def replay_lines(root: str | Path, run_id: str) -> list[str]:
+    """Build the full replay output for one run."""
+    return replay_report(root, run_id).lines
 
 
 def _tail_once(

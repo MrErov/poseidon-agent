@@ -148,7 +148,7 @@ def test_t1_replay_prints_exact_format_in_file_order(tmp_path: Path, monkeypatch
 
     result = cli.invoke(app, ["lens", "replay", RUN_ID])
 
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output
     assert result.stdout.splitlines() == [
         f"RUN {RUN_ID}",
         "#1 phase_start phase=1a attempt=1 status=running",
@@ -174,7 +174,7 @@ def test_t2_run_filtering_and_not_found(tmp_path: Path, monkeypatch) -> None:
     )
 
     filtered = cli.invoke(app, ["lens", "replay", RUN_ID])
-    assert filtered.exit_code == 0, filtered.output
+    assert filtered.exit_code == 1, filtered.output
     assert filtered.stdout.splitlines() == [
         f"RUN {RUN_ID}",
         "#1 a phase=- attempt=- status=-",
@@ -207,25 +207,25 @@ def test_t3_evidence_lines(tmp_path: Path, monkeypatch) -> None:
     altered["events_hash"] = "f" * 64
     _write_manifest(tmp_path, altered)
     mismatch = cli.invoke(app, ["lens", "replay", RUN_ID])
-    assert mismatch.exit_code == 0, mismatch.output
+    assert mismatch.exit_code == 1, mismatch.output
     assert mismatch.stdout.splitlines()[-3] == (
         "EVIDENCE invalid: event count mismatch: expected 99, got 2; event chain head mismatch"
     )
 
     (tmp_path / EVIDENCE / f"{RUN_ID}.json").unlink()
     missing = cli.invoke(app, ["lens", "replay", RUN_ID])
-    assert missing.exit_code == 0, missing.output
+    assert missing.exit_code == 1, missing.output
     assert missing.stdout.splitlines()[-3] == "EVIDENCE missing"
 
     path = tmp_path / EVIDENCE / f"{RUN_ID}.json"
     path.write_bytes(b"\xff\xfe")
     unreadable = cli.invoke(app, ["lens", "replay", RUN_ID])
-    assert unreadable.exit_code == 0, unreadable.output
+    assert unreadable.exit_code == 1, unreadable.output
     assert unreadable.stdout.splitlines()[-3] == ("EVIDENCE invalid: manifest unreadable")
 
     path.write_text("[]", encoding="utf-8")
     non_object = cli.invoke(app, ["lens", "replay", RUN_ID])
-    assert non_object.exit_code == 0, non_object.output
+    assert non_object.exit_code == 1, non_object.output
     assert non_object.stdout.splitlines()[-3] == ("EVIDENCE invalid: manifest unreadable")
 
 
@@ -258,7 +258,7 @@ def test_t4_checks_lines(tmp_path: Path, monkeypatch) -> None:
     _write_spec(tmp_path, status="draft")
     _write_manifest(tmp_path, _manifest(tmp_path, events=events))
     failed = cli.invoke(app, ["lens", "replay", RUN_ID])
-    assert failed.exit_code == 0, failed.output
+    assert failed.exit_code == 1, failed.output
     assert failed.stdout.splitlines()[-3:] == [
         "FAIL status: expected audited, got draft",
         "CHECKS failed passed=1 failed=1",
@@ -276,7 +276,7 @@ def test_t4_checks_lines(tmp_path: Path, monkeypatch) -> None:
     unsafe["spec_path"] = "../escape.spec.md"
     _write_manifest(tmp_path, unsafe)
     skipped = cli.invoke(app, ["lens", "replay", RUN_ID])
-    assert skipped.exit_code == 0, skipped.output
+    assert skipped.exit_code == 1, skipped.output
     assert skipped.stdout.splitlines()[-2] == "CHECKS skipped"
 
     _write_manifest(tmp_path, manifest)
@@ -286,7 +286,7 @@ def test_t4_checks_lines(tmp_path: Path, monkeypatch) -> None:
         schema_version=2,
     )
     invalid = cli.invoke(app, ["lens", "replay", RUN_ID])
-    assert invalid.exit_code == 0, invalid.output
+    assert invalid.exit_code == 1, invalid.output
     assert invalid.stdout.splitlines()[-2] == ("CHECKS invalid: schema_version must be 1: 2")
 
 
@@ -356,7 +356,7 @@ def test_t6_cli_errors_and_channels(tmp_path: Path, monkeypatch) -> None:
     _write_journal(tmp_path, [_line(_event("a"))])
 
     ok = cli.invoke(app, ["lens", "replay", RUN_ID])
-    assert ok.exit_code == 0, ok.output
+    assert ok.exit_code == 1, ok.output
     assert ok.stderr == ""
     assert ok.stdout.splitlines()[0] == f"RUN {RUN_ID}"
 
@@ -480,7 +480,7 @@ def test_t8_read_only_offline_isolation(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(subprocess, "Popen", no_process)
 
     replay = cli.invoke(app, ["lens", "replay", RUN_ID])
-    assert replay.exit_code == 0, replay.output
+    assert replay.exit_code == 1, replay.output
     live = cli.invoke(app, ["lens", "live", "--from-start", "--count", "1"])
     assert live.exit_code == 0, live.output
 

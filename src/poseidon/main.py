@@ -45,7 +45,7 @@ from poseidon.lens import (
     _tail_once,
     format_event,
     journal_path,
-    replay_lines,
+    replay_report,
 )
 from poseidon.mcp_manager import (
     get_config_paths,
@@ -1575,11 +1575,14 @@ def lens_replay(
         raise typer.Exit(code=1)
 
     try:
-        for line in replay_lines(get_working_dir().resolve(), run_ids[0]):
+        report = replay_report(get_working_dir().resolve(), run_ids[0])
+        for line in report.lines:
             print(line)
     except PoseidonError as exc:
         print(f"lens: {exc}", file=sys.stderr)
         raise typer.Exit(code=1) from None
+    if report.exit_code:
+        raise typer.Exit(code=report.exit_code)
 
 
 @lens_app.command("live")

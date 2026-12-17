@@ -267,12 +267,13 @@ def _verify(
     spec_path: Path,
     manifest: dict[str, Any] | None,
     events: Iterable[dict[str, Any]] | None,
+    include_manifest_check: bool = True,
 ) -> list[CheckResult]:
     root = root.resolve()
     results = [
         _evaluate(check, root, spec_path, manifest) for check in checks["checks"]
     ]
-    if manifest is not None:
+    if manifest is not None and include_manifest_check:
         unsafe = _unsafe_manifest_field(manifest)
         if unsafe is not None:
             problems = [f"unsafe manifest path: {unsafe}"]
@@ -290,6 +291,7 @@ def verify_checks(
     spec_path: Path,
     manifest: dict[str, Any] | None = None,
     events: Iterable[dict[str, Any]] | None = None,
+    include_manifest_check: bool = True,
 ) -> list[CheckResult]:
     """Evaluate every check in sidecar order; never raises."""
     try:
@@ -299,6 +301,7 @@ def verify_checks(
             spec_path=Path(spec_path),
             manifest=manifest,
             events=events,
+            include_manifest_check=include_manifest_check,
         )
     except Exception as exc:  # noqa: BLE001 - the contract is "never raises"
         return [CheckResult("checks", False, str(exc))]

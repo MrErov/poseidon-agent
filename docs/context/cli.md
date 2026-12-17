@@ -21,6 +21,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - **US-017 (certified): selective snapshot rollback** — `snapshot restore ID PATH... [--apply]` plans individual changed-file restore/recreate/delete operations, dry-runs by default and writes only with `--apply` after full stale-plan/symlink/storage validation; unrelated files and snapshot storage stay unchanged, with per-file rather than whole-plan atomicity
 - **US-018: read-only run lens** — `lens replay RUN_ID` reconstructs one run from the journal with its evidence manifest and checks sidecar, and `lens live [--run ID] [--from-start] [--count N]` follows the tail; both are strictly read-only, offline and consume US-010/012/013 without reimplementing them
 - **US-019: artifact integrity for the API executor** — phase 1a/1b/4 API responses are validated before writing: frontmatter, spec `status: draft` with pending audit/drift metadata, Goldfish/drift verdict, and tool-call envelope rejection; on failure nothing is written, no transition occurs, `run` exits 1 with `Error: artifact invalid: <detail>`, and the US-012 manifest records `ArtifactValidationError` with `artifact_path`/`artifact_hash` null
+- **US-021: historical evidence and Lens CI signal** — `lens replay` verifies immutable historical evidence (structure, provenance, event chain), reports post-run changes of mutable spec/config/artifact files as `EVIDENCE ok historical: <names>` in fixed order, counts only declared sidecar checks (no synthetic `manifest` result), and exits 1 when evidence is missing/invalid or a declared check fails/invalidates; `poseidon checks verify` keeps its default behavior
 
 ## Public interface
 - `poseidon` — Typer app entry point (`src/poseidon/main.py:app`)
@@ -38,7 +39,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `poseidon workspace init|export [--force]|check` — Manage the opt-in ICM/Obsidian mirror (US-004)
 - `poseidon snapshot create PATH...|list|diff ID [--content]` — Create/list/diff verified local snapshots (US-016)
 - `poseidon snapshot restore ID PATH... [--apply]` — Preview or selectively apply changed-file rollback; dry-run by default (US-017)
-- `poseidon lens replay RUN_ID` — Print `RUN`, numbered events, `EVIDENCE`, `CHECKS` and `events=N skipped=M`; exit 0, or 1 with `lens: <detail>` (US-018)
+- `poseidon lens replay RUN_ID` — Print `RUN`, numbered events, `EVIDENCE` (`ok`, `ok historical: <names>`, `invalid: <detail>` or `missing`), `CHECKS` (declared checks only: `ok`, `failed`, `missing`, `invalid: <detail>` or `skipped`) and `events=N skipped=M`; exit 0 when evidence is ok (plain or historical) and checks are not failed/invalid, otherwise 1; `lens: <detail>` errors exit 1 on stderr (US-018, US-021)
 - `poseidon lens live [--run ID] [--from-start] [--count N]` — Follow the journal tail from the current end or from the start; `--count 0` runs until interrupt (US-018)
 
 ## Dependencies
@@ -70,6 +71,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - `model_catalog.py` runs only `opencode models` (30 s timeout, argv, no shell), strips one `#variant` suffix for matching only, and never imports `poseidon.core`, LiteLLM or PhaseRunner
 - `checks verify` validates the spec name before existence (`checks-invalid` wins for a non-`.spec.md` name), always emits JSON for exit-2 input errors, and adds at most one `manifest` result for journal problems (`journal missing` / `no events for run_id`); `event_count == 0` skips the journal entirely
 - `lens.py` is a pure read/render module plus the module-private `_tail_once` byte-offset reader; it imports only `poseidon.checks`, `poseidon.evidence`, `poseidon.exceptions` and `poseidon.utils`, never creates `.poseidon`, and the CLI keeps the poll interval outside the contract
+- `lens.py` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)` inside `replay_report`/`replay_lines`, so historical content changes are informational for `EVIDENCE` and the synthetic `manifest` check is never counted in `CHECKS`; `ReplayReport(lines, exit_code)` is the machine signal consumed by `lens replay`
 
 ## Last updated
 2026-12-16 (skill 0.1.0)
