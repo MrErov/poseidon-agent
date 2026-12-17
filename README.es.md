@@ -522,11 +522,11 @@ Este repositorio incluye un directorio `.meta-skills/` funcional, así que un cl
 
 ## Changelog Destacados
 
+- **v4.6.0 — Gobernanza auditable y control del workspace:** eventos versionados, policy enforcement por etapas, manifiestos de evidencia SHA-256, checks sidecar, procedencia de overrides humanos, security doctor, snapshots y rollback selectivo, Poseidon Lens, gates de integridad de artefactos y CI reproducible.
 - **v4.5.0 — Notificaciones y CLI checks:** alertas desktop/webhook opt-in en ejecuciones terminales, `poseidon models check`, `status` enriquecido y cobertura extendida de `doctor`.
 - **v4.4.0 — Métricas reales de observabilidad:** métricas de run OTLP one-shot, paneles Prometheus live, tokens/costo LiteLLM, y stack Grafana local verificada.
 - **v4.3.0 — Observabilidad end-to-end:** export OTLP correlacionado, dashboards Grafana automáticos, y decisiones de política YAML auditables.
 - **v4.2.0 — Workspace & observabilidad:** espejo ICM/Obsidian opt-in, logs JSONL correlacionados, y herramientas de higiene para audits y scratch files.
-- **v4.1.3 — Integridad:** licencia MIT, nombres de binario Unix no-ambiguos, y pipeline CI/docs reparado.
 
 Vea [CHANGELOG.md](CHANGELOG.md) para el historial completo, incluyendo la línea 3.x.
 

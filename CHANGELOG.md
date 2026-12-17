@@ -1,5 +1,36 @@
 ## [Unreleased]
 
+## [4.6.0] - 2026-12-17
+
+### Added
+- **Versioned event contract (US-010)**: every new JSONL line carries `schema_version: 1` and a canonical lowercase UUIDv4 `event_id`; the public `validate_event(line)` accepts v1 and legacy v0 lines without raising and rejects invalid versions and malformed ids.
+- **Staged policy enforcement (US-011)**: policies accept `stage: preflight|terminal` (default `terminal`) and config accepts `policy_mode: observe|enforce`; a `deny` is binding only in `enforce` mode and only when it changes the outcome (always preflight, terminal only on success), raising `PolicyViolationError`, while `policy_decision` carries `stage`, `mode` and `enforced`.
+- **Run evidence manifests (US-012)**: each run writes `.poseidon/evidence/<run_id>.json` (schema v1) with streaming SHA-256 hashes of the input spec, effective config and saved artifact, plus count and head of the ordered JSONL event chain; the builder is pure, the writer atomic and the verifier non-raising, and manifest failures never alter the phase result.
+- **Declarative checks sidecar (US-013)**: `specs/<base>.checks.yaml` supports read-only `file`, `spec-status` and `manifest` assertions; `poseidon checks verify <spec> [--manifest PATH] [--json]` confines paths, evaluates checks in order, never executes commands and adds at most one synthetic `manifest` result for unusable evidence.
+- **Human decision provenance (US-014)**: a `--force` Goldfish bypass requires non-blank `--approved-by`, rejects a provided blank `--override-reason`, emits one `human_override` event and stores the same validated 8-key record (actor, reason, spec path, spec hash, rounds, limit, timestamp) in the run manifest; forced runs below the limit are not counted as overrides.
+- **Security posture doctor (US-015)**: opt-in `poseidon doctor --security` reports approval mode, policy enforcement, declared write scope, sandbox/executor limits and credential-like environment variable names without rendering endpoint or secret values and without changing readiness or exit codes.
+- **Workspace snapshots and diff (US-016)**: `poseidon snapshot create|list|diff` stores local content-addressed snapshots of explicitly selected paths under `.poseidon/snapshots/` and prints deterministic offline diffs including `--content` unified diffs, with no Git, network, subprocess or LLM dependency.
+- **Selective rollback (US-017)**: `poseidon snapshot restore ID PATH... [--apply]` previews a per-file plan and writes only with explicit `--apply` after stale-plan, symlink and storage validation, leaving unrelated files and snapshot storage untouched.
+- **Poseidon Lens (US-018)**: read-only `poseidon lens replay RUN_ID` reconstructs a recorded run with its evidence manifest and checks sidecar, and `poseidon lens live [--run ID] [--from-start] [--count N]` follows journal events; both are offline, read-only and never modify or execute anything.
+- **Artifact integrity for the API executor (US-019/US-020)**: `validate_api_artifact` now covers Phase 1a, 1b, 2 and 4 and rejects malformed or contradictory responses before Poseidon creates directories, writes files or transitions specs; failures raise `ArtifactValidationError("artifact invalid: <detail>")`, exit 1 via CLI and record a typed error manifest. Phase 2 writes `specs/<name>.tdd.<N>.md` and advances to `implemented` only on a valid evidence artifact, including through the local/herdr artifact adoption path.
+- **Historical evidence and Lens CI signal (US-021)**: `lens replay` treats post-run changes of mutable spec/config/artifact files as historical (`EVIDENCE ok historical: <names>`) while keeping structure, provenance, event-chain and missing-file checks strict; `CHECKS` counts only declared sidecar checks and replay exits nonzero on unverifiable evidence or failed declared checks.
+- **Reproducible CI (US-022)**: GitHub Actions checks the lockfile, lints and runs the full pytest suite on Ubuntu and Windows across Python 3.10-3.13, then builds the wheel and verifies both `poseidon --version` and `python -m poseidon --version` in a clean environment.
+- **Goldfish audit robustness (US-023)**: Phase 1b preflights the spec's frontmatter, line limit, template boilerplate, mandatory sections, Section 7 gates G1-G5 and referenced `docs/context` files before calling the model, then validates the report's identity/version/round, date, verdict-findings coherence, findings tables, override coverage and body length against the spec before writing or transitioning; failures create no artifact and change no spec state.
+
+### Changed
+- **Policy defaults**: `policy_mode` defaults to `observe` so existing configurations stay audit-only; rule `stage` defaults to `terminal`.
+- **Phase 1a lifecycle reset**: a valid Phase 1a artifact must be `status: draft` with `goldfish_audit` and `drift_report` set to `pending`, and saving it resets those frontmatter values.
+- **Phase 1b verdict handling**: `effective_verdict` takes precedence when both `effective_verdict` and `verdict` are present; rejected audits keep the current status and record the audit path.
+- **Documentation**: context docs (`cli.md`, `orchestrator.md`, `shared_kernel.md`, `artifacts.md`) updated through US-023, and README changelog highlights refreshed in English, Spanish and Portuguese.
+
+### Fixed
+- **Herdr/local executor artifacts (US-020)**: Phase 2 artifacts produced through the `artifact_path=None` fallback are validated by the same contract before adoption or save.
+- **Goldfish audit provenance (US-014/US-023)**: only an actual audit-limit bypass records `human_override_reason="audit_limit"`, and an invalid audit report can no longer be saved or advance a spec.
+
+### Verification
+- Full suite: `1122 passed, 10 skipped` on Windows (Python 3.12); `uv run ruff check .` and `uv lock --check` clean.
+- Dogfood specs US-019 through US-023 certified locally; the CI matrix is covered by `tests/test_ci_workflow.py`.
+
 ## [4.5.0] - 2026-12-09
 
 ### Added
