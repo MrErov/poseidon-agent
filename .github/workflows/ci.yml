@@ -29,19 +29,23 @@ jobs:
           python-version: '3.12'
           enable-cache: true
 
+      - name: Check lockfile
+        run: uv lock --check
+
       - name: Sync dependencies
-        run: uv sync --extra dev
+        run: uv sync --locked --extra dev
 
       - name: Ruff check
         run: uv run ruff check .
 
   test:
-    name: Tests (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: Tests (Python ${{ matrix.python }} on ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python: ['3.10', '3.11', '3.12', '3.13']
     steps:
       - name: Checkout repository
@@ -54,10 +58,39 @@ jobs:
           enable-cache: true
 
       - name: Sync dependencies
-        run: uv sync --extra dev
+        run: uv sync --locked --extra dev
 
       - name: Pytest
         run: uv run pytest -o addopts="" -q
 
-      - name: Import smoke test
+      - name: Import and version smoke
         run: uv run python -c "from poseidon.version import __version__; print('poseidon', __version__)"
+
+  package:
+    name: Package wheel smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup uv with Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.12'
+          enable-cache: true
+
+      - name: Build wheel
+        run: uv build --wheel --out-dir dist
+
+      - name: Create clean venv
+        run: uv venv .venv-smoke --python 3.12
+
+      - name: Install wheel
+        run: uv pip install --python .venv-smoke/bin/python dist/poseidon_agent-*.whl
+
+      - name: Smoke test CLI
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
+          test "$(.venv-smoke/bin/poseidon --version)" = "poseidon $version"
+          test "$(.venv-smoke/bin/python -m poseidon --version)" = "poseidon $version"

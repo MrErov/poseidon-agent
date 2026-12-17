@@ -5,7 +5,7 @@ Thanks for taking the time. This repository is also a working demo of Keel Nav, 
 ## Ground rules
 
 1. **Never delete a test to make code pass.** The suite is the contract. If a test is wrong, replace it with a better one in the same commit and say so in the PR body.
-2. **Red first.** A new behavior starts with a failing test (`227 passing` is the current floor).
+2. **Red first.** A new behavior starts with a failing test.
 3. **Specs before code** for anything larger than a bugfix: write the acceptance criteria first, then implement.
 4. **Keep the engine deterministic.** Verdicts come from report frontmatter only, never from stdout, and file writes stay atomic.
 5. **`main` is always releasable.** No broken builds, no skipped tests.
@@ -25,16 +25,26 @@ source .venv/bin/activate
 uv pip install -e ".[dev]"
 ```
 
-`[dev]` includes `pytest`, `ruff`, `fastapi` **and `litellm`**. `litellm` is required because the suite patches `poseidon.core.litellm.completion`; an environment installed from a pre-4.1.3 `pyproject.toml` fails 53 of the 227 tests with `AttributeError: None does not have the attribute 'completion'`.
+`[dev]` includes `pytest`, `ruff`, `fastapi` **and `litellm`**. `litellm` is required because the suite patches `poseidon.core.litellm.completion`; an environment installed from a pre-4.1.3 `pyproject.toml` fails many tests with `AttributeError: None does not have the attribute 'completion'`.
 
 ## Run the checks
 
 ```bash
-uv run pytest          # 227 tests
-uv run ruff check .    # lint
+uv run pytest
+uv run ruff check .
 ```
 
 `pyproject.toml` sets `addopts = "-q"`, so a combined `pytest -q` becomes doubly quiet and prints no summary line. Use `uv run pytest -o addopts="" -q` when you need the count, or rely on the exit code.
+
+## Continuous integration
+
+CI runs on every push and pull request to `main` (and via `workflow_dispatch`):
+
+- **lint** — Ubuntu with Python 3.12: `uv lock --check`, `uv sync --locked --extra dev`, `uv run ruff check .`.
+- **test** — matrix of Ubuntu and Windows across Python 3.10–3.13: `uv sync --locked --extra dev`, `uv run pytest -o addopts="" -q`, and an import/version smoke.
+- **package** — Ubuntu with Python 3.12: builds the wheel with `uv build --wheel --out-dir dist`, installs only that wheel into a fresh `.venv-smoke` environment, and checks both the `poseidon --version` console script and `python -m poseidon --version`.
+
+All jobs install from the committed lockfile with `--locked`; there are no coverage thresholds or model calls in CI.
 
 ## Mapping your work to a Keel Nav phase
 
@@ -65,7 +75,7 @@ Breaking changes add an `!` after the scope (`feat(cli)!:`) and a `BREAKING CHAN
 ## Pull requests
 
 1. One topic per PR. Mixed refactors with behavior changes will be asked back.
-2. The PR body states the phases applied and the test delta (`227 → 231`).
+2. The PR body states the phases applied and the test delta.
 3. `uv run ruff check .` must be clean. CI runs it on every push and pull request.
 4. If the PR touches `release.yml`, describe how you validated the release path.
 
