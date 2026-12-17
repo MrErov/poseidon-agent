@@ -126,7 +126,7 @@ audited_by: 02-egm-goldfish-audit
 audit_round: 1
 ---
 
-# GOLFISH AUDIT: DEMO-001 — Invite a teammate
+# GOLDFISH AUDIT: DEMO-001 — Invite a teammate
 
 ## Verdict
 

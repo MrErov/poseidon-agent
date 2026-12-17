@@ -416,7 +416,7 @@ def validate_goldfish_report(
     first_non_empty = next(
         (line for line in body_lines if line.strip()), ""
     )
-    if not first_non_empty.strip().startswith("# GOLFISH AUDIT:"):
+    if not first_non_empty.strip().startswith("# GOLDFISH AUDIT:"):
         _report_fail("missing section: title")
     if not any(line.strip() == "## Verdict" for line in body_lines):
         _report_fail("missing section: verdict")

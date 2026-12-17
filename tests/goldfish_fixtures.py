@@ -149,7 +149,7 @@ def make_report(
         overrides = header + "\n".join(override_rows)
 
     body = (
-        f"\n# GOLFISH AUDIT: {spec_id} — Test\n\n"
+        f"\n# GOLDFISH AUDIT: {spec_id} — Test\n\n"
         "## Verdict\n\n"
         f"**{verdict}** — {blocking} blocking, {warning} warning, {info} info.\n\n"
         + _section("Blocking findings", blocking, "B")

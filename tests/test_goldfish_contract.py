@@ -126,7 +126,7 @@ def _report(
     warning_rows: list[str] | None = None,
     info_rows: list[str] | None = None,
     override_rows: list[str] | None = None,
-    body_prefix: str = "# GOLFISH AUDIT: US-999 — Test\n",
+    body_prefix: str = "# GOLDFISH AUDIT: US-999 — Test\n",
     note: str = "Valid audit.",
 ) -> str:
     data = dict(_REPORT_DEFAULTS)
@@ -656,7 +656,7 @@ def test_report_body_line_limit_200_passes_201_fails() -> None:
 @pytest.mark.parametrize(
     ("old", "new", "expected"),
     [
-        ("# GOLFISH AUDIT: US-999 — Test", "# Audit", "missing section: title"),
+        ("# GOLDFISH AUDIT: US-999 — Test", "# Audit", "missing section: title"),
         ("## Verdict", "## Verdicto", "missing section: verdict"),
         ("## 8. Navigator overrides", "## 8. Overrides", "missing section: overrides"),
         ("## Auditor's note", "## Auditor note", "missing section: note"),
