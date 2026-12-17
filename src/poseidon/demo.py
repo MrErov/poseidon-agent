@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -45,30 +46,113 @@ Seed spec. Phase 1a replaces this file.
 """
 
 _SPEC = """---
+template: spec
+version: 0.1.0
+phase: 1
+consumed_by: [01-sdd-spec-writer, 02-egm-goldfish-audit]
+estimated_tokens_to_fill: 2000-4000
+max_lines: 120
+us_id: DEMO-001
+spec_version: 0.3.0
+created_by: 01-sdd-spec-writer
+created_at: 2026-01-01
 status: draft
-id: DEMO-001
 goldfish_audit: pending
 drift_report: pending
 ---
 
 # DEMO-001 · Invite a teammate
 
-## Acceptance criteria
+## 1. [M] User Story
 
-- [ ] A teammate can accept an invitation.
-- [ ] The owner sees the new member in the list.
+**As a** team owner, **I want** to invite a teammate, **so that** they can
+collaborate on the project.
+
+**Explicit out of scope:**
+- Billing and role management.
+
+## 2. [M] Acceptance Criteria
+
+- AC-1: A teammate can accept an invitation.
+- AC-2: The owner sees the new member in the list.
+- AC-3: The invitation cannot be accepted twice.
+
+## 3. [M] Interface Contracts
+
+`POST /invitations/{token}/accept` returns the new member record.
+
+## 4. [M] Test Plan
+
+- T-1 covers AC-1.
+- T-2 covers AC-2.
+- T-3 covers AC-3.
+
+## 7. [M] Exit Gate (self-check)
+
+| Gate | Criterion | Status |
+|------|-----------|--------|
+| G1 | Story | [x] |
+| G2 | Out of scope | [x] |
+| G3 | 3–7 ACs | [x] |
+| G4 | Tests | [x] |
+| G5 | Contracts | [x] |
+| G6 | ≤ 120 lines | [x] |
+| G7 | Template sections | [x] |
+
+## 8. [M] Traceability Metadata
+
+us_id: DEMO-001
+spec_version: 0.3.0
+created_at: 2026-01-01
+status: draft
+goldfish_audit: pending
+drift_report: pending
 """
 
-_AUDIT = """---
+
+def _audit() -> str:
+    return f"""---
+audit: goldfish
+version: 0.1.0
+spec_id: DEMO-001
+spec_version_audited: 0.3.0
+verdict: rejected
 effective_verdict: rejected
+findings_blocking: 1
+findings_warning: 0
+findings_info: 0
+audited_at: {date.today().isoformat()}
+audited_by: 02-egm-goldfish-audit
+audit_round: 1
 ---
 
-# Goldfish Audit · DEMO-001
+# GOLFISH AUDIT: DEMO-001 — Invite a teammate
 
-**Verdict: rejected** — the acceptance criteria are not observable.
+## Verdict
 
-The first criterion never says what the caller sees after accepting. Add the
-HTTP response and the visible UI state, then re-audit.
+**rejected** — 1 blocking, 0 warning, 0 info.
+
+## Blocking findings (1)
+
+| # | Category | Location | Finding |
+|---|----------|----------|---------|
+| B1 | OBSERVABILITY | AC-1 | The first criterion never says what the caller sees after accepting. |
+
+## Warnings (0)
+
+None.
+
+## Info (0)
+
+None.
+
+## 8. Navigator overrides
+
+None.
+
+## Auditor's note
+
+Add the HTTP response and the visible UI state, then re-audit.
 """
 
 
@@ -105,7 +189,7 @@ def _offline_execute(
     if phase_kind == "spec":
         return _SPEC
     if phase_kind == "goldfish":
-        return _AUDIT
+        return _audit()
     raise AssertionError(f"the demo never calls the model for phase kind: {phase_kind}")
 
 

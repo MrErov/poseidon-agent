@@ -15,12 +15,15 @@ from unittest.mock import Mock, patch
 
 import pytest
 from rich.console import Console
+from tests.goldfish_fixtures import make_report, make_spec
 
 from poseidon import utils
 from poseidon.core import PhaseRunner
 from poseidon.exceptions import CompletionError
 
-_REPORT = "---\neffective_verdict: audited\n---\n# Audit report\n"
+_REPORT = make_report(
+    spec_id="US-002", spec_version="0.3.0", audit_round=1, verdict="audited"
+)
 _PHASE_FILES = {
     "0": "00-context-bootstrap.md",
     "1a": "01-sdd-spec-writer.md",
@@ -59,7 +62,7 @@ def _phase_inputs(
     spec_file.parent.mkdir(parents=True, exist_ok=True)
     if create_spec:
         spec_file.write_text(
-            "---\nus_id: US-002\nstatus: draft\ngoldfish_audit: pending\n---\n# Spec\n",
+            make_spec(us_id="US-002", status="draft", goldfish_audit="pending"),
             encoding="utf-8",
         )
     return spec_file
@@ -307,7 +310,20 @@ class TestRunCorrelationIntegration:
         original = spec.read_bytes()
         monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
         runner = _runner(tmp_path, monkeypatch, StringIO())
-        with patch("poseidon.core.litellm.completion", return_value=_response()):
+        reports = [
+            _response(
+                make_report(
+                    spec_id="US-002",
+                    spec_version="0.3.0",
+                    audit_round=round_number,
+                    verdict="audited",
+                )
+            )
+            for round_number in (1, 2, 3)
+        ]
+        with patch(
+            "poseidon.core.litellm.completion", side_effect=reports
+        ):
             runner.run("1b", str(spec), "modelo")
             first_events = _events(tmp_path)
             first_run = first_events[0]["run_id"]
@@ -554,6 +570,13 @@ class TestOTLPDisabledAndUnavailable:
 
     def test_no_endpoint_fresh_subprocess(self, tmp_path: Path) -> None:
         _phase_inputs(tmp_path)
+        report = make_report(
+            spec_id="US-002",
+            spec_version="0.3.0",
+            audit_round=1,
+            verdict="rejected",
+            note="ok",
+        )
         script = r'''
 import runpy
 import socket
@@ -562,7 +585,7 @@ from types import SimpleNamespace
 import litellm
 
 def completion(**kwargs):
-    report = "---\nverdict: rejected\n---\n# ok"
+    report = REPORT_LITERAL
     return SimpleNamespace(
         choices=[SimpleNamespace(message=SimpleNamespace(content=report))]
     )
@@ -582,7 +605,7 @@ assert not [
     if name == "opentelemetry" or name.startswith("opentelemetry.")
 ]
 print("ok")
-'''
+'''.replace("REPORT_LITERAL", repr(report))
         env = os.environ.copy()
         env.pop("POSEIDON_OTLP_ENDPOINT", None)
         env["POSEIDON_LOG_JSON"] = "1"

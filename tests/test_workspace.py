@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 import pytest
+from tests.goldfish_fixtures import make_report, make_spec
 
 from poseidon.exceptions import ConfigValidationError, PoseidonError
 from poseidon.workspace import WorkspaceConfig, WorkspaceManager
@@ -2648,12 +2649,16 @@ def test_auto_export_runs_after_goldfish_metadata_update(
     specs.mkdir()
     spec = specs / "US-900.spec.md"
     spec.write_text(
-        "---\nus_id: US-900\nstatus: draft\ngoldfish_audit: pending\n---\n# US-900\n",
+        make_spec(
+            us_id="US-900", status="draft", goldfish_audit="pending"
+        ),
         encoding="utf-8",
     )
     _write_workspace_config(repo_root, "icm", ws_root, auto=True)
 
-    report = "---\nverdict: audited\n---\n# Goldfish audit\n"
+    report = make_report(
+        spec_id="US-900", spec_version="0.3.0", audit_round=1, verdict="audited"
+    )
     response = SimpleNamespace(
         choices=[SimpleNamespace(message=SimpleNamespace(content=report))]
     )

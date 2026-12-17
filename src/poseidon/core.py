@@ -9,6 +9,7 @@ import re
 import threading
 import time
 import uuid
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from rich.markdown import Markdown
 
 from poseidon._litellm import litellm  # noqa: F401 - re-exported for tests
 from poseidon.artifact_contract import validate_api_artifact
+from poseidon.artifacts import round_for_path
 from poseidon.config_manager import ConfigManager
 from poseidon.delegator import LocalCLIDelegator
 from poseidon.evidence import (
@@ -37,6 +39,10 @@ from poseidon.exceptions import (
     PoseidonError,  # noqa: F401 - re-exported for backward compatibility
 )
 from poseidon.execution_engine import ExecutionEngine
+from poseidon.goldfish_contract import (
+    validate_goldfish_report,
+    validate_spec_for_goldfish,
+)
 from poseidon.herdr_delegator import HerdrDelegator
 from poseidon.hygiene import apply_moves, plan_retention
 from poseidon.metrics import build_run_metrics, export_otlp_metrics
@@ -576,6 +582,11 @@ class PhaseRunner:
             )
             context = self._read_file(context_file, "the context")
 
+        if phase_kind == "goldfish" and specification is not None:
+            validate_spec_for_goldfish(
+                specification, root=get_working_dir(), today=date.today()
+            )
+
         graph_context = self.prompt_builder.fetch_graph_context_if_needed(
             phase_kind, spec_file, context_file
         )
@@ -752,6 +763,17 @@ class PhaseRunner:
 
         try:
             validate_api_artifact(phase_kind, clean_content)
+            if phase_kind == "goldfish":
+                fields: dict[str, str] = {}
+                if spec_path is not None and spec_path.is_file():
+                    fields = self.state_machine.read_frontmatter_fields(spec_path)
+                validate_goldfish_report(
+                    clean_content,
+                    spec_id=fields.get("us_id", ""),
+                    spec_version=fields.get("spec_version", ""),
+                    audit_round=round_for_path(artifact_path),
+                    today=date.today(),
+                )
         except ArtifactValidationError as exc:
             raise ArtifactValidationError(f"artifact invalid: {exc}") from exc
 

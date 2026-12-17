@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 from rich.console import Console
+from tests.goldfish_fixtures import make_report, make_spec
 from typer.testing import CliRunner
 
 from poseidon import evidence, metrics, utils
@@ -20,8 +21,17 @@ from poseidon.exceptions import InputValidationError
 from poseidon.main import app
 
 cli = CliRunner()
-_REPORT = "---\neffective_verdict: audited\n---\n# Audit report\n"
 _SPEC_NAME = "US-014-human-decision"
+_REPORT = make_report(spec_id=_SPEC_NAME, spec_version="0.3.0", audit_round=4)
+
+
+def _report(spec_id: str, audit_round: int, verdict: str = "audited") -> str:
+    return make_report(
+        spec_id=spec_id,
+        spec_version="0.3.0",
+        audit_round=audit_round,
+        verdict=verdict,
+    )
 _ACTOR_MESSAGE = (
     "Goldfish audit limit reached (3 rounds for US-014-human-decision). "
     "--force requires --approved-by NAME."
@@ -67,7 +77,7 @@ def _spec(root: Path, name: str = _SPEC_NAME, audits: int = 3) -> Path:
     spec = root / "specs" / f"{name}.spec.md"
     spec.parent.mkdir(exist_ok=True)
     spec.write_text(
-        f"---\nus_id: {name}\nstatus: draft\ngoldfish_audit: pending\n---\n# Spec\n",
+        make_spec(us_id=name, status="draft", goldfish_audit="pending"),
         encoding="utf-8",
     )
     for number in range(1, audits + 1):
@@ -213,7 +223,13 @@ def test_t2_valid_bypass_emits_one_bound_event_and_default_reason(
         "modelo",
         "--force",
     ]
-    with patch("poseidon.core.litellm.completion", return_value=_response()):
+    with patch(
+        "poseidon.core.litellm.completion",
+        side_effect=[
+            _response(_report(_SPEC_NAME, 4)),
+            _response(_report("US-014-other", 4)),
+        ],
+    ):
         first = cli.invoke(
             app,
             [
@@ -414,7 +430,10 @@ def test_t7_counter_only_counts_an_actual_bypass(
     exported = Mock(return_value=True)
     with (
         patch("poseidon.core.export_otlp_metrics", exported),
-        patch("poseidon.core.litellm.completion", return_value=_response()),
+        patch(
+            "poseidon.core.litellm.completion",
+            return_value=_response(_report(_SPEC_NAME, 4)),
+        ),
     ):
         runner.run("1b", str(spec), "modelo", force=True, approved_by="alice")
     assert exported.call_args.args[0].counters[metrics.HUMAN_OVERRIDES] == 1
@@ -423,7 +442,10 @@ def test_t7_counter_only_counts_an_actual_bypass(
     exported.reset_mock()
     with (
         patch("poseidon.core.export_otlp_metrics", exported),
-        patch("poseidon.core.litellm.completion", return_value=_response()),
+        patch(
+            "poseidon.core.litellm.completion",
+            return_value=_response(_report("US-014-below", 1)),
+        ),
     ):
         runner.run("1b", str(below), "modelo", force=True, approved_by="alice")
     assert metrics.HUMAN_OVERRIDES not in exported.call_args.args[0].counters
@@ -446,7 +468,10 @@ def test_t8_non_bypass_flags_gap_count_and_no_force_gate(
     monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
     runner = _runner(tmp_path, monkeypatch)
     below = _spec(tmp_path, "US-014-below", audits=2)
-    with patch("poseidon.core.litellm.completion", return_value=_response()) as completion:
+    with patch(
+        "poseidon.core.litellm.completion",
+        return_value=_response(_report("US-014-below", 3)),
+    ) as completion:
         runner.run(
             "1b",
             str(below),
@@ -469,7 +494,10 @@ def test_t8_non_bypass_flags_gap_count_and_no_force_gate(
         (gaps.parent / f"US-014-gaps.audit.{number}.md").write_text(
             "old", encoding="utf-8"
         )
-    with patch("poseidon.core.litellm.completion", return_value=_response()) as completion:
+    with patch(
+        "poseidon.core.litellm.completion",
+        return_value=_response(_report("US-014-gaps", 4)),
+    ) as completion:
         runner.run("1b", str(gaps), "modelo", force=True)
     completion.assert_called_once()
 

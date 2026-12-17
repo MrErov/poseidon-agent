@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 from rich.console import Console
+from tests.goldfish_fixtures import make_report, make_spec
 from typer.testing import CliRunner
 
 from poseidon import utils
@@ -53,13 +54,15 @@ IMPLEMENTED_SPEC = (
     "---\n"
     "# US-019\n"
 )
-AUDITED_REPORT = (
-    "---\naudit: goldfish\neffective_verdict: audited\nverdict: audited\n"
-    "audit_round: 1\n---\n# Audit\n"
+AUDITED_REPORT = make_report(spec_id="US-019", audit_round=1)
+REJECTED_REPORT = make_report(
+    spec_id="US-019", audit_round=1, verdict="rejected"
 )
-REJECTED_REPORT = (
-    "---\naudit: goldfish\neffective_verdict: rejected\nverdict: rejected\n"
-    "audit_round: 1\n---\n# Audit\n"
+GF_DRAFT_SPEC = make_spec(us_id="US-019", status="draft")
+GF_AUDITED_SPEC = make_spec(
+    us_id="US-019",
+    status="audited",
+    goldfish_audit="specs/US-019.audit.1.md",
 )
 NO_DRIFT_REPORT = "---\neffective_verdict: no-drift\n---\n# Drift\n"
 DRIFTED_REPORT = "---\neffective_verdict: drifted\n---\n# Drift\n"
@@ -460,7 +463,7 @@ def test_phase_1b_invalid_writes_no_audit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str, detail: str
 ) -> None:
     _phase_file(tmp_path, "1b")
-    spec = _spec(tmp_path, DRAFT_SPEC)
+    spec = _spec(tmp_path, GF_DRAFT_SPEC)
     before = spec.read_bytes()
     runner = _runner(tmp_path, monkeypatch)
 
@@ -476,7 +479,7 @@ def test_phase_1b_valid_audited_transitions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _phase_file(tmp_path, "1b")
-    spec = _spec(tmp_path, DRAFT_SPEC)
+    spec = _spec(tmp_path, GF_DRAFT_SPEC)
     runner = _runner(tmp_path, monkeypatch)
 
     _run(runner, "1b", spec, AUDITED_REPORT)
@@ -491,11 +494,11 @@ def test_phase_1b_reaudit_sets_audited_and_numbers_report(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _phase_file(tmp_path, "1b")
-    spec = _spec(tmp_path, AUDITED_SPEC)
+    spec = _spec(tmp_path, GF_AUDITED_SPEC)
     (spec.parent / "US-019.audit.1.md").write_text(AUDITED_REPORT, encoding="utf-8")
     runner = _runner(tmp_path, monkeypatch)
 
-    _run(runner, "1b", spec, AUDITED_REPORT)
+    _run(runner, "1b", spec, make_report(spec_id="US-019", audit_round=2))
 
     frontmatter = _frontmatter(spec)
     assert frontmatter["status"] == "audited"
@@ -507,7 +510,7 @@ def test_phase_1b_valid_rejected_keeps_draft_and_records_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _phase_file(tmp_path, "1b")
-    spec = _spec(tmp_path, DRAFT_SPEC)
+    spec = _spec(tmp_path, GF_DRAFT_SPEC)
     runner = _runner(tmp_path, monkeypatch)
 
     _run(runner, "1b", spec, REJECTED_REPORT)
@@ -521,7 +524,7 @@ def test_phase_1b_valid_rejected_keeps_audited_status(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _phase_file(tmp_path, "1b")
-    spec = _spec(tmp_path, AUDITED_SPEC)
+    spec = _spec(tmp_path, GF_AUDITED_SPEC)
     runner = _runner(tmp_path, monkeypatch)
 
     _run(runner, "1b", spec, REJECTED_REPORT)
@@ -529,33 +532,40 @@ def test_phase_1b_valid_rejected_keeps_audited_status(
     assert _frontmatter(spec)["status"] == "audited"
 
 
-def test_phase_1b_effective_verdict_wins_on_disagreement(
+def test_phase_1b_effective_verdict_mismatch_is_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _phase_file(tmp_path, "1b")
-    spec = _spec(tmp_path, DRAFT_SPEC)
+    spec = _spec(tmp_path, GF_DRAFT_SPEC)
+    before = spec.read_bytes()
     runner = _runner(tmp_path, monkeypatch)
-    report = (
-        "---\naudit: goldfish\neffective_verdict: rejected\nverdict: audited\n"
-        "---\n# Audit\n"
+    report = make_report(
+        spec_id="US-019",
+        audit_round=1,
+        verdict="audited",
+        effective_verdict="rejected",
     )
 
-    _run(runner, "1b", spec, report)
+    with pytest.raises(ArtifactValidationError) as excinfo:
+        _run(runner, "1b", spec, report)
 
-    frontmatter = _frontmatter(spec)
-    assert frontmatter["status"] == "draft"
-    assert frontmatter["goldfish_audit"] == "specs/US-019.audit.1.md"
+    assert str(excinfo.value) == "artifact invalid: incoherent effective_verdict"
+    assert spec.read_bytes() == before
+    assert not list(spec.parent.glob("*.audit.*.md"))
 
 
 def test_phase_1b_effective_audited_overrides_verdict_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _phase_file(tmp_path, "1b")
-    spec = _spec(tmp_path, DRAFT_SPEC)
+    spec = _spec(tmp_path, GF_DRAFT_SPEC)
     runner = _runner(tmp_path, monkeypatch)
-    report = (
-        "---\naudit: goldfish\neffective_verdict: audited\nverdict: rejected\n"
-        "---\n# Audit\n"
+    report = make_report(
+        spec_id="US-019",
+        audit_round=1,
+        verdict="rejected",
+        effective_verdict="audited",
+        blocking=1,
     )
 
     _run(runner, "1b", spec, report)

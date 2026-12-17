@@ -13,13 +13,16 @@ from unittest.mock import Mock, patch
 
 import pytest
 from rich.console import Console
+from tests.goldfish_fixtures import make_report, make_spec
 
 from poseidon import utils
 from poseidon.core import PhaseRunner
 from poseidon.exceptions import CompletionError, InputValidationError
 from poseidon.notifications import NotificationResult, notify_run_end
 
-_REPORT = "---\neffective_verdict: audited\n---\n# Audit report\n"
+_REPORT = make_report(
+    spec_id="US-009", spec_version="0.3.0", audit_round=1, verdict="audited"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -429,7 +432,7 @@ def _phase_inputs(tmp_path: Path) -> Path:
     spec_file = tmp_path / "specs" / "US-009.spec.md"
     spec_file.parent.mkdir(parents=True, exist_ok=True)
     spec_file.write_text(
-        "---\nus_id: US-009\nstatus: draft\ngoldfish_audit: pending\n---\n# Spec\n",
+        make_spec(us_id="US-009", status="draft", goldfish_audit="pending"),
         encoding="utf-8",
     )
     return spec_file

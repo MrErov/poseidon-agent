@@ -11,18 +11,23 @@ from unittest.mock import Mock, patch
 import pytest
 import yaml
 from rich.console import Console
+from tests.goldfish_fixtures import make_report, make_spec
 
 from poseidon import utils
 from poseidon.config_manager import ConfigManager
 from poseidon.core import PhaseRunner
 from poseidon.exceptions import CompletionError, ConfigValidationError, InputValidationError
 
-_REPORT = "---\neffective_verdict: audited\n---\n# Audit report\n"
+_REPORT = make_report(
+    spec_id="US-003", spec_version="0.3.0", audit_round=1, verdict="audited"
+)
 _NEW_SPEC = (
     "---\nstatus: draft\ngoldfish_audit: pending\n"
     "drift_report: pending\n---\n# New spec"
 )
-_SPEC_CONTENT = "---\nus_id: US-003\nstatus: draft\n---\n# Spec\n"
+_SPEC_CONTENT = make_spec(
+    us_id="US-003", status="draft", goldfish_audit="pending", drift_report="pending"
+)
 _FINAL_EVENT_KEYS = {
     "phase",
     "executor",

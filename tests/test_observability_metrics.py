@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 from rich.console import Console
+from tests.goldfish_fixtures import make_report, make_spec
 
 from poseidon import metrics, utils
 from poseidon.core import PhaseRunner
@@ -20,7 +21,27 @@ from poseidon.exceptions import (
     InputValidationError,
 )
 
-_REPORT = "---\neffective_verdict: audited\n---\n# Audit report\n"
+
+def _report(audit_round: int) -> str:
+    return make_report(
+        spec_id="US-005",
+        spec_version="0.3.0",
+        audit_round=audit_round,
+        verdict="audited",
+    )
+
+
+_REPORT = _report(1)
+
+
+def _next_round(spec_file: Path) -> int:
+    rounds = []
+    for path in spec_file.parent.glob("US-005.audit.*.md"):
+        try:
+            rounds.append(int(path.name.split(".audit.", 1)[1].split(".md", 1)[0]))
+        except ValueError:
+            continue
+    return max(rounds, default=0) + 1
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +73,7 @@ def _phase_inputs(tmp_path: Path) -> Path:
     spec_file = tmp_path / "specs" / "US-005.spec.md"
     spec_file.parent.mkdir(parents=True, exist_ok=True)
     spec_file.write_text(
-        "---\nus_id: US-005\nstatus: draft\ngoldfish_audit: pending\n---\n# Spec\n",
+        make_spec(us_id="US-005", status="draft", goldfish_audit="pending"),
         encoding="utf-8",
     )
     return spec_file
@@ -81,7 +102,8 @@ def _events(tmp_path: Path) -> list[dict]:
 
 
 def _run_success(runner: PhaseRunner, spec_file: Path, **kwargs):
-    with patch("poseidon.core.litellm.completion", return_value=_response()):
+    report = _report(_next_round(spec_file))
+    with patch("poseidon.core.litellm.completion", return_value=_response(report)):
         return runner.run("1b", str(spec_file), "modelo", **kwargs)
 
 

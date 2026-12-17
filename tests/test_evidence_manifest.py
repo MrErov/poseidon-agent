@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 from rich.console import Console
+from tests.goldfish_fixtures import make_report, make_spec
 
 from poseidon import utils
 from poseidon.core import PhaseRunner
@@ -24,7 +25,9 @@ from poseidon.evidence import (
 )
 from poseidon.exceptions import CompletionError, PolicyViolationError
 
-_REPORT = "---\neffective_verdict: audited\n---\n# Audit report\n"
+_REPORT = make_report(
+    spec_id="US-012", spec_version="0.3.0", audit_round=1, verdict="audited"
+)
 _RUN_ID = "12345678-1234-4234-8234-123456789abc"
 _ZEROS = "0" * 64
 _FIELDS = {
@@ -122,7 +125,7 @@ def _write_spec_root(root: Path) -> tuple[Path, Path]:
     spec = root / "specs" / "US-012-evidence-manifest.spec.md"
     spec.parent.mkdir(parents=True, exist_ok=True)
     spec.write_text(
-        "---\nus_id: US-012\nstatus: audited\ngoldfish_audit: pending\n---\n# Spec\n",
+        make_spec(us_id="US-012", status="audited", goldfish_audit="pending"),
         encoding="utf-8",
     )
     config = root / "config.yaml"

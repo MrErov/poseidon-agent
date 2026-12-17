@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
+from tests.goldfish_fixtures import make_report, make_spec
 from typer.testing import CliRunner
 
 from poseidon.main import app
@@ -32,9 +33,17 @@ def test_run_command_executes_requested_phase(tmp_path: Path, monkeypatch) -> No
         "Instrucciones Goldfish", encoding="utf-8"
     )
     spec = tmp_path / "spec.md"
-    spec.write_text("Especificación de prueba", encoding="utf-8")
+    spec.write_text(
+        make_spec(us_id="US-001", contracts="Especificación de prueba"),
+        encoding="utf-8",
+    )
+    report = make_report(
+        spec_id="US-001", audit_round=1, verdict="rejected", note="Respuesta"
+    )
 
-    with patch("poseidon.core.litellm.completion", return_value=_response()) as completion:
+    with patch(
+        "poseidon.core.litellm.completion", return_value=_response(report)
+    ) as completion:
         result = cli.invoke(
             app,
             [
@@ -62,11 +71,17 @@ def test_run_command_injects_context_before_spec(tmp_path: Path, monkeypatch) ->
         "Instrucciones Goldfish", encoding="utf-8"
     )
     spec = tmp_path / "US-001.md"
-    spec.write_text("Especificación de prueba", encoding="utf-8")
+    spec.write_text(
+        make_spec(us_id="US-001", contracts="Especificación de prueba"),
+        encoding="utf-8",
+    )
     context = tmp_path / "api.md"
     context.write_text("Contexto de API", encoding="utf-8")
+    report = make_report(spec_id="US-001", audit_round=1, verdict="rejected")
 
-    with patch("poseidon.core.litellm.completion", return_value=_response()) as completion:
+    with patch(
+        "poseidon.core.litellm.completion", return_value=_response(report)
+    ) as completion:
         result = cli.invoke(
             app,
             [
@@ -267,11 +282,12 @@ def test_cli_auto_detects_single_spec(tmp_path: Path, monkeypatch) -> None:
     specs_dir = tmp_path / "specs"
     specs_dir.mkdir()
     spec = specs_dir / "US-002.spec.md"
-    spec.write_text("---\nstatus: draft\n---\n# US-002\n", encoding="utf-8")
+    spec.write_text(make_spec(us_id="US-002"), encoding="utf-8")
+    report = make_report(spec_id="US-002", audit_round=1, verdict="audited")
 
     with patch(
         "poseidon.core.litellm.completion",
-        return_value=_response("---\nverdict: audited\n---\n# Audit"),
+        return_value=_response(report),
     ) as completion:
         result = cli.invoke(app, ["run", "--phase", "1b", "--model", "modelo"])
 
@@ -294,7 +310,7 @@ def test_cli_wizard_runs_selected_phase(
     specs_dir = tmp_path / "specs"
     specs_dir.mkdir()
     (specs_dir / "US-002.spec.md").write_text(
-        "---\nstatus: draft\n---\n# US-002\n", encoding="utf-8"
+        make_spec(us_id="US-002"), encoding="utf-8"
     )
     (tmp_path / "config.yaml").write_text(
         """version: 2
@@ -308,6 +324,7 @@ roles:
     )
     answers = iter(["1b", "specs/US-002.spec.md", "tester"])
     questions: list[str] = []
+    report = make_report(spec_id="US-002", audit_round=1, verdict="audited")
 
     def fake_select(message, choices=None, default=None):
         questions.append(message)
@@ -317,7 +334,7 @@ roles:
         patch("poseidon.main.questionary.select", side_effect=fake_select),
         patch(
             "poseidon.core.litellm.completion",
-            return_value=_response("---\nverdict: audited\n---\n# Audit"),
+            return_value=_response(report),
         ) as completion,
     ):
         result = cli.invoke(app, args)
