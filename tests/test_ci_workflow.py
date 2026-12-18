@@ -109,6 +109,26 @@ def test_t4_package_wheel_smoke_contract() -> None:
     assert "poseidon $version" in commands
 
 
+def test_t4_package_provision_smoke_contract() -> None:
+    package = _jobs(_workflow())["package"]
+    commands = _run_commands(package)
+    for expected in (
+        "mktemp -d",
+        "provision plan --json",
+        "provision apply --apply --json",
+        'plan["schema_version"] == 1',
+        'len(plan["items"]) == 8',
+        'first["changed"] == 8',
+        'second["changed"] == 0',
+        ".meta-skills",
+        "config.yaml",
+        "opencode.json",
+    ):
+        assert expected in commands
+    assert ".venv-smoke/bin/poseidon --version" in commands
+    assert ".venv-smoke/bin/python -m poseidon --version" in commands
+
+
 def test_t5_guardrails_and_contributing_docs() -> None:
     raw = WORKFLOW_PATH.read_text(encoding="utf-8")
     lower = raw.lower()

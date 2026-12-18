@@ -94,3 +94,36 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
           test "$(.venv-smoke/bin/poseidon --version)" = "poseidon $version"
           test "$(.venv-smoke/bin/python -m poseidon --version)" = "poseidon $version"
+
+      - name: Provision plan/apply smoke
+        run: |
+          smoke="$(mktemp -d)"
+          cd "$smoke"
+          "$GITHUB_WORKSPACE/.venv-smoke/bin/python" -m poseidon provision plan --json > plan.json
+          "$GITHUB_WORKSPACE/.venv-smoke/bin/python" -m poseidon provision apply --apply --json > apply.json
+          "$GITHUB_WORKSPACE/.venv-smoke/bin/python" -m poseidon provision apply --apply --json > second.json
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          plan = json.loads(Path("plan.json").read_text(encoding="utf-8"))
+          assert plan["schema_version"] == 1
+          assert len(plan["items"]) == 8
+          assert all(item["action"] == "create" for item in plan["items"])
+
+          first = json.loads(Path("apply.json").read_text(encoding="utf-8"))
+          assert first["mode"] == "applied"
+          assert first["changed"] == 8
+          skills = sorted(Path(".meta-skills").glob("*.md"))
+          assert len(skills) == 6
+          source = Path(os.environ["GITHUB_WORKSPACE"]) / ".meta-skills"
+          for skill in skills:
+              assert skill.read_bytes() == (source / skill.name).read_bytes()
+          assert Path("config.yaml").is_file()
+          assert Path("opencode.json").read_bytes() == b"{}\n"
+          assert not Path(".poseidon").exists()
+
+          second = json.loads(Path("second.json").read_text(encoding="utf-8"))
+          assert second["changed"] == 0
+          PY

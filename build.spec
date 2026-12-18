@@ -1,5 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+from pathlib import Path
+
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 datas = (
@@ -7,6 +9,9 @@ datas = (
     + collect_data_files("textual")
     + collect_data_files("questionary")
 )
+skill_files = sorted((Path(SPECPATH) / ".meta-skills").glob("*.md"))
+skill_datas = [(str(path), "poseidon/.meta-skills") for path in skill_files]
+datas = datas + skill_datas
 hiddenimports = (
     collect_submodules("litellm")
     + collect_submodules("textual")

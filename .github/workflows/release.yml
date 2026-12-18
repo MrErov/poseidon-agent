@@ -44,6 +44,39 @@ jobs:
         run: |
           uv run pyinstaller --clean --noconfirm build.spec
 
+      - name: Provision smoke test
+        shell: powershell
+        run: |
+          $smoke = Join-Path $env:RUNNER_TEMP "provision-smoke"
+          New-Item -ItemType Directory -Force -Path $smoke | Out-Null
+          Push-Location $smoke
+          try {
+            $exe = Join-Path $env:GITHUB_WORKSPACE "dist\poseidon.exe"
+            $plan = & $exe provision plan --json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw "provision plan failed" }
+            if ($plan.schema_version -ne 1) { throw "unexpected plan schema" }
+            if (@($plan.items).Count -ne 8) { throw "unexpected plan item count" }
+            $first = & $exe provision apply --apply --json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw "provision apply failed" }
+            if ($first.changed -ne 8) { throw "unexpected applied count: $($first.changed)" }
+            if (-not (Test-Path "config.yaml")) { throw "missing config.yaml" }
+            if (-not (Test-Path "opencode.json")) { throw "missing opencode.json" }
+            if ((Get-ChildItem ".meta-skills" -Filter "*.md").Count -ne 6) { throw "missing canonical skills" }
+            $source = Join-Path $env:GITHUB_WORKSPACE ".meta-skills"
+            foreach ($file in Get-ChildItem ".meta-skills" -Filter "*.md") {
+              $expected = Join-Path $source $file.Name
+              if (-not (Test-Path $expected)) { throw "missing canonical source: $($file.Name)" }
+              if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash $expected).Hash) { throw "skill mismatch: $($file.Name)" }
+            }
+            if (Test-Path ".poseidon") { throw "unexpected .poseidon directory" }
+            $second = & $exe provision apply --apply --json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw "second provision apply failed" }
+            if ($second.changed -ne 0) { throw "unexpected second apply count: $($second.changed)" }
+          }
+          finally {
+            Pop-Location
+          }
+
       - name: Create Inno Setup installer
         shell: powershell
         run: |
@@ -156,6 +189,39 @@ jobs:
         run: |
           uv run pyinstaller --clean --noconfirm build.spec
 
+      - name: Provision smoke test
+        run: |
+          smoke="$(mktemp -d)"
+          cd "$smoke"
+          "$GITHUB_WORKSPACE/dist/poseidon" provision plan --json > plan.json
+          "$GITHUB_WORKSPACE/dist/poseidon" provision apply --apply --json > apply.json
+          "$GITHUB_WORKSPACE/dist/poseidon" provision apply --apply --json > second.json
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          plan = json.loads(Path("plan.json").read_text(encoding="utf-8"))
+          assert plan["schema_version"] == 1
+          assert len(plan["items"]) == 8
+          assert all(item["action"] == "create" for item in plan["items"])
+
+          first = json.loads(Path("apply.json").read_text(encoding="utf-8"))
+          assert first["mode"] == "applied"
+          assert first["changed"] == 8
+          skills = sorted(Path(".meta-skills").glob("*.md"))
+          assert len(skills) == 6
+          source = Path(os.environ["GITHUB_WORKSPACE"]) / ".meta-skills"
+          for skill in skills:
+              assert skill.read_bytes() == (source / skill.name).read_bytes()
+          assert Path("config.yaml").is_file()
+          assert Path("opencode.json").read_bytes() == b"{}\n"
+          assert not Path(".poseidon").exists()
+
+          second = json.loads(Path("second.json").read_text(encoding="utf-8"))
+          assert second["changed"] == 0
+          PY
+
       - name: Rename Linux binary
         run: mv dist/poseidon dist/poseidon-linux-amd64
 
@@ -192,6 +258,39 @@ jobs:
       - name: Build with PyInstaller
         run: |
           uv run pyinstaller --clean --noconfirm build.spec
+
+      - name: Provision smoke test
+        run: |
+          smoke="$(mktemp -d)"
+          cd "$smoke"
+          "$GITHUB_WORKSPACE/dist/poseidon" provision plan --json > plan.json
+          "$GITHUB_WORKSPACE/dist/poseidon" provision apply --apply --json > apply.json
+          "$GITHUB_WORKSPACE/dist/poseidon" provision apply --apply --json > second.json
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          plan = json.loads(Path("plan.json").read_text(encoding="utf-8"))
+          assert plan["schema_version"] == 1
+          assert len(plan["items"]) == 8
+          assert all(item["action"] == "create" for item in plan["items"])
+
+          first = json.loads(Path("apply.json").read_text(encoding="utf-8"))
+          assert first["mode"] == "applied"
+          assert first["changed"] == 8
+          skills = sorted(Path(".meta-skills").glob("*.md"))
+          assert len(skills) == 6
+          source = Path(os.environ["GITHUB_WORKSPACE"]) / ".meta-skills"
+          for skill in skills:
+              assert skill.read_bytes() == (source / skill.name).read_bytes()
+          assert Path("config.yaml").is_file()
+          assert Path("opencode.json").read_bytes() == b"{}\n"
+          assert not Path(".poseidon").exists()
+
+          second = json.loads(Path("second.json").read_text(encoding="utf-8"))
+          assert second["changed"] == 0
+          PY
 
       - name: Rename macOS binary
         run: mv dist/poseidon dist/poseidon-macos-arm64
