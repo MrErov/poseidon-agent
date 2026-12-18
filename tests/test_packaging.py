@@ -1,5 +1,6 @@
 """US-027: canonical skills bundled in standalone binaries (TDD seed)."""
 
+import ast
 import sys
 import types
 from pathlib import Path
@@ -82,6 +83,23 @@ def test_t1_wheel_force_include_is_unchanged() -> None:
     data = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
     force = data["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
     assert force[".meta-skills"] == "poseidon/.meta-skills"
+
+
+def test_t1_build_spec_does_not_strip_binaries() -> None:
+    """PyInstaller's PATH strip corrupts PE DLLs on Windows runners."""
+    tree = ast.parse(BUILD_SPEC.read_text(encoding="utf-8"))
+    exe_calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "EXE"
+    ]
+    assert len(exe_calls) == 1
+    kwargs = {keyword.arg: keyword.value for keyword in exe_calls[0].keywords}
+    strip = kwargs["strip"]
+    assert isinstance(strip, ast.Constant)
+    assert strip.value is False
 
 
 def test_t2_frozen_layout_prefers_bundled_skills(

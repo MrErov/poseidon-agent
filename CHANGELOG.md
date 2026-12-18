@@ -14,9 +14,11 @@
 
 ### Fixed
 - **Goldfish audit title validation (US-023 dogfood)**: report validation, the demo fixture and tests now use the correctly spelled `# GOLDFISH AUDIT:` title instead of requiring `# GOLFISH AUDIT:`.
+- **Snapshot symlink guard (US-016)**: snapshot source validation now rejects symlink components before resolving paths, so an explicit symlink source is never followed or captured.
+- **Windows standalone binary loading (US-027)**: `build.spec` disables PyInstaller `strip` so the Windows release job does not run an incompatible PATH `strip` over PE DLLs, which broke the provisioning smoke with `Failed to load Python DLL ... Invalid access to memory location`.
 
 ### Verification
-- Full suite: `1235 passed, 11 skipped` on Windows (Python 3.12); `ruff check .` and `uv lock --check` clean.
+- Full suite: `1237 passed, 11 skipped` on Windows (Python 3.12); `ruff check .` and `uv lock --check` clean.
 - Local wheel smoke: 8 create items, apply `changed=8` with six canonical skills byte-equal to the checkout, second apply `changed=0`; local PyInstaller archive inspection found the six `poseidon/.meta-skills/*.md` entries with byte-equal hashes.
 - Dogfood specs US-024 through US-027 certified locally (Goldfish audited with 0 blocking findings, Drift no-drift).
 
