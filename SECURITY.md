@@ -6,8 +6,8 @@ Poseidon Agent is an **execution engine**: it runs prompts through third-party m
 
 | Version | Supported |
 |---------|-----------|
-| 4.1.x   | Yes       |
-| < 4.1   | No        |
+| 4.7.x   | Yes       |
+| < 4.7   | No        |
 
 Only the latest tagged release receives security fixes.
 
