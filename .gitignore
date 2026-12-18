@@ -17,6 +17,7 @@ dist/
 # Entornos y secretos
 .venv/
 .env
+/config.yaml
 
 # Recursos locales y pruebas de humo
 /.dsh-acl-recovery/

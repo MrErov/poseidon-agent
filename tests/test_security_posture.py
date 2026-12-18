@@ -99,3 +99,9 @@ def test_security_supported_version_matches_project() -> None:
     security = SECURITY_PATH.read_text(encoding="utf-8")
     assert supported_line in security
     assert "4.1.x" not in security
+
+
+def test_local_config_is_gitignored() -> None:
+    gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+    entries = {line.strip() for line in gitignore.splitlines()}
+    assert "/config.yaml" in entries
