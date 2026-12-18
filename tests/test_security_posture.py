@@ -105,3 +105,10 @@ def test_local_config_is_gitignored() -> None:
     gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
     entries = {line.strip() for line in gitignore.splitlines()}
     assert "/config.yaml" in entries
+
+
+def test_local_env_variants_are_gitignored() -> None:
+    gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+    entries = {line.strip() for line in gitignore.splitlines()}
+    assert ".env.*" in entries
+    assert "!.env.example" in entries

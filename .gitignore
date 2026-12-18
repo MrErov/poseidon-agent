@@ -6,10 +6,18 @@ __pycache__/
 .pytest-tmp/
 .tmp/
 /.poseidon/
-/pytest-of-hp/
+/pytest-of-*/
 .ruff_cache/
+.mypy_cache/
+.pyright/
+.hypothesis/
+.tox/
+.nox/
+.eggs/
 .uv-cache/
 .coverage
+.coverage.*
+coverage.xml
 htmlcov/
 build/
 dist/
@@ -17,6 +25,8 @@ dist/
 # Entornos y secretos
 .venv/
 .env
+.env.*
+!.env.example
 /config.yaml
 
 # Recursos locales y pruebas de humo
@@ -30,6 +40,12 @@ dist/
 # Keel Nav phase templates so a fresh clone can run every phase without
 # copying them from another repository.
 
-# IDE
+# IDE / sistema operativo
 .idea/
 .vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
