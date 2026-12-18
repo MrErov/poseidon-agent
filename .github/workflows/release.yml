@@ -309,7 +309,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -377,7 +377,7 @@ jobs:
     if: false  # Set to true when you have a code signing certificate
     steps:
       - name: Download artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: poseidon-windows-binary
           path: dist
@@ -395,7 +395,7 @@ jobs:
     if: false  # Set to true when you have Apple Developer ID
     steps:
       - name: Download artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: poseidon-macos-binary
           path: dist
