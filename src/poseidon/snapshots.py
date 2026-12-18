@@ -110,17 +110,30 @@ def _normalize_posix(path: Path) -> str:
     return path.as_posix()
 
 
+def _symlink_component(root: Path, source: str) -> str | None:
+    """Return the first symlink component of source under root, if any."""
+    current = root
+    parts: list[str] = []
+    for part in Path(source).parts:
+        current = current / part
+        parts.append(part)
+        if current.is_symlink():
+            return _normalize_posix(Path(*parts))
+    return None
+
+
 def _validate_source(root: Path, source: str) -> Path:
     """Validate and resolve a source string to an absolute Path inside root."""
     if not source or source == "." or ".." in Path(source).parts or "\\" in source:
         raise PoseidonError(f"invalid source: {source}")
-    src_path = (root / source).resolve()
-    if not src_path.is_relative_to(root.resolve()):
+    root_resolved = root.resolve()
+    if _symlink_component(root_resolved, source) is not None:
+        raise PoseidonError(f"symlink: {source}")
+    src_path = (root_resolved / source).resolve()
+    if not src_path.is_relative_to(root_resolved):
         raise PoseidonError(f"invalid source: {source}")
     if not src_path.exists():
         raise PoseidonError(f"invalid source: {source}")
-    if src_path.is_symlink():
-        raise PoseidonError(f"symlink: {source}")
     # Explicitly requested excluded source is an error
     if src_path.is_dir() and _is_excluded_dir(src_path.name):
         raise PoseidonError(f"excluded source: {source}")
@@ -146,7 +159,9 @@ def _scan_sources(
             if is_create:
                 raise PoseidonError(f"invalid source: {source}")
             continue
-        src_path = (root / source).resolve()
+        if _symlink_component(root_resolved, source) is not None:
+            raise PoseidonError(f"symlink: {source}")
+        src_path = (root_resolved / source).resolve()
         if not src_path.is_relative_to(root_resolved):
             if is_create:
                 raise PoseidonError(f"invalid source: {source}")
@@ -156,11 +171,6 @@ def _scan_sources(
                 raise PoseidonError(f"invalid source: {source}")
             # In diff mode, missing saved source is valid (treated as deleted)
             continue
-        if src_path.is_symlink():
-            if is_create:
-                raise PoseidonError(f"symlink: {source}")
-            # In diff, any current symlink is an error (never followed)
-            raise PoseidonError(f"symlink: {source}")
         # Explicitly requested excluded source is an error
         if src_path.is_dir() and _is_excluded_dir(src_path.name):
             if is_create:

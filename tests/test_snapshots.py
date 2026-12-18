@@ -211,6 +211,28 @@ def test_t5_errors_for_invalid_sources(repo_root: Path) -> None:
             pass  # no symlink privilege
 
 
+def test_t5_symlink_source_is_rejected_before_resolution(
+    repo_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = repo_root / "link.txt"
+    original_is_symlink = Path.is_symlink
+    original_resolve = Path.resolve
+
+    def fake_is_symlink(self: Path) -> bool:
+        return self == link or original_is_symlink(self)
+
+    def fake_resolve(self: Path, *args: object, **kwargs: object) -> Path:
+        if self == link:
+            return original_resolve(repo_root / "README.md")
+        return original_resolve(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "is_symlink", fake_is_symlink)
+    monkeypatch.setattr(Path, "resolve", fake_resolve)
+
+    with pytest.raises(Exception, match="symlink: link.txt"):
+        snapshots.create_snapshot(repo_root, ["link.txt"])
+
+
 # T-6
 def test_t6_corrupt_storage_errors(repo_root: Path) -> None:
     ref = snapshots.create_snapshot(repo_root, ["src"])
