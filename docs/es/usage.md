@@ -1,0 +1,82 @@
+# Uso
+
+[English](../usage.md) · [Español](usage.md) · [Português](../pt/usage.md)
+
+Ejecute Poseidon desde la raíz del proyecto conteniendo `.meta-skills/`. Estos ejemplos usan su suscripción existente:
+
+```bash
+poseidon run --phase 00-context-bootstrap --executor claude-code
+poseidon run --phase 1a --spec specs/US-001.md --context docs/context/api.md --executor claude-code
+poseidon run --phase 1b --spec specs/US-001.md --context docs/context/api.md --executor codex
+```
+
+Con el executor API, pase un modelo LiteLLM:
+
+```bash
+poseidon run --phase 1a --spec specs/US-001.md --model nvidia_nim/<modelo-disponible>
+```
+
+## Padrões inteligentes & wizard interactivo
+
+`--spec` y `--role` son opcionales:
+
+```bash
+poseidon run --phase 1b
+```
+
+- Cuando `specs/` contiene exactamente un `*.spec.md`, Poseidon lo usa e imprime `ℹ️ Auto-detected spec: specs/US-002.spec.md`.
+- El role se resuelve de `--role`, luego `phase_roles`, luego `default_role` en `config.yaml`, y finalmente `tester`.
+- `poseidon run` sin argumentos o con `-i` abre un wizard para fase, spec y role.
+- `poseidon status` muestra las fases, el role por defecto, el `status · audits=N/3 · drift=verdict` de cada spec, y si JSONL, traces y métricas están habilitados, sin imprimir valores de endpoint.
+
+## Comandos para power-users
+
+```bash
+# Health del entorno: skills, config, binarios de executor, dependencias,
+# sintaxis de URL OTLP, permisos de workspace y residuo local
+poseidon doctor
+
+# Enrutamiento de modelos: vea qué modelo maneja cada fase
+poseidon models list
+
+# Valide IDs de modelos de role OpenCode, Herdr y agent (JSON para automatización)
+poseidon models check
+poseidon models check --json
+
+# Reconfigure executor (Claude Code/Codex/OpenCode/API) y modelos interactivamente
+poseidon config init
+
+# Registro MCP: vea todo servidor MCP a través de sus agents
+poseidon mcp list
+
+# Copie un servidor MCP de un agent a otro (merge seguro, nada borrado)
+poseidon mcp sync graphify --from opencode --to claude
+
+# Retome una fase fallada en vez de pagar de nuevo (executor API)
+poseidon run --phase 1a --spec specs/US-001.md --resume
+
+# Retome un terminal Herdr tras un crash
+poseidon run --phase 1b --executor herdr --resume t19
+```
+
+`poseidon models check` lee `config.yaml` y el directorio de agents OpenCode, ejecuta solo `opencode models`, y no escribe nada. Sale con `0` cuando toda referencia es válida, `1` para entradas inválidas o ilegibles, y `2` cuando el catálogo o config no pueden leerse.
+
+Las sesiones se guardan en `.poseidon/sessions/` tras cada llamada API exitosa, así que un timeout o caída de red no cuesta nada en el reintento.
+
+## Textual TUI
+
+```bash
+poseidon tui
+```
+
+<img src="../assets/tui.png" alt="Poseidon Agent TUI: seis fases Keel Nav, configuración de ejecución y output en vivo" width="100%">
+
+Seleccione una fase, rellene **Spec Path** / **Context Path**, pulse **Ctrl+R** para correr en background worker, **Ctrl+X** para cancelar, **Ctrl+Q** para salir. Output se reenvía al `RichLog` sin bloquear la interfaz.
+
+El layout se adapta al tamaño del terminal:
+
+- **72+ columnas:** sidebar de fase y panel de output lado a lado.
+- **40–71 columnas:** la sidebar colapsa en selector de fase sobre los inputs.
+- **Por debajo de 40 columnas o 12 filas:** aviso de tamaño mínimo reemplaza el workspace.
+
+Un spinner y status simbólico (`● Ready`, `✓ Completed`, `! Cancelled`, `✗ Error`) muestran lo que la app está haciendo, y todo color viene de tokens de tema Textual así que temas light y dark se mantienen legibles.

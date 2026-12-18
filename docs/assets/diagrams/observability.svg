@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" role="img" aria-labelledby="poseidon-observability-title poseidon-observability-desc">
+<title id="poseidon-observability-title">Every run leaves evidence</title>
+<desc id="poseidon-observability-desc">Observability diagram: correlated run events (phase_start, policy_decision, phase_end) are written to the opt-in JSONL journal at .poseidon/logs/poseidon.log.jsonl and can be exported independently as OTLP traces or OTLP metrics, each with a 5-second budget and one retry. Policies are evaluated once at terminal state and are audit-only. Desktop and webhook alerts are best-effort.</desc>
+<defs>
+<linearGradient id="poseidon-observability-bg" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0%" stop-color="#05101C"/>
+<stop offset="100%" stop-color="#0A2137"/>
+</linearGradient>
+<radialGradient id="poseidon-observability-glow-a" cx="12%" cy="0%" r="72%">
+<stop offset="0%" stop-color="#2E6E92" stop-opacity="0.30"/>
+<stop offset="100%" stop-color="#2E6E92" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="poseidon-observability-glow-b" cx="100%" cy="100%" r="58%">
+<stop offset="0%" stop-color="#E0B354" stop-opacity="0.10"/>
+<stop offset="100%" stop-color="#E0B354" stop-opacity="0"/>
+</radialGradient>
+<pattern id="poseidon-observability-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+<path d="M40 0H0V40" fill="none" stroke="#9FB3C8" stroke-opacity="0.045" stroke-width="1"/>
+</pattern>
+<clipPath id="poseidon-observability-clip"><rect width="1200" height="660" rx="26"/>
+</clipPath>
+</defs>
+<g clip-path="url(#poseidon-observability-clip)">
+<rect width="1200" height="660" fill="url(#poseidon-observability-bg)"/>
+<rect width="1200" height="660" fill="url(#poseidon-observability-grid)"/>
+<rect width="1200" height="660" fill="url(#poseidon-observability-glow-a)"/>
+<rect width="1200" height="660" fill="url(#poseidon-observability-glow-b)"/>
+</g>
+<rect x="0.75" y="0.75" width="1198.5" height="658.5" rx="25.25" fill="none" stroke="#1C3A52" stroke-width="1.5"/>
+<circle cx="78" cy="52" r="14" fill="#102A3E" stroke="#E0B354" stroke-width="1.3" stroke-opacity="0.6"/>
+<g transform="translate(78 52) scale(0.82)" fill="none" stroke="#E0B354" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M0 -7V8"/><path d="M-6 -8V-2C-6 2 -3 4 0 4C3 4 6 2 6 -2V-8"/><path d="M0 -10V8"/></g>
+<text x="102" y="57" font-size="12" fill="#E0B354" font-weight="700" letter-spacing="2.1" opacity="0.95">04 · OBSERVABILITY</text>
+<text x="64" y="104" font-size="37" font-weight="700" font-family="Georgia, &#x27;Times New Roman&#x27;, &#x27;DejaVu Serif&#x27;, serif" xml:space="preserve"><tspan fill="#F2F5F8">Every run </tspan><tspan fill="#E0B354">leaves evidence.</tspan></text>
+<text x="64" y="136" font-size="15.3" fill="#9FB3C8" font-weight="400">Independent opt-ins: a JSONL journal, OTLP traces and metrics, audit-only policies, and terminal alerts.</text>
+<rect x="64" y="164" width="576" height="168" rx="18" fill="#0D2539" stroke="#23445E" stroke-width="1.3"/>
+<circle cx="100" cy="199" r="15" fill="#102A3E" stroke="#E0B354" stroke-width="1.3" stroke-opacity="0.55"/>
+<g transform="translate(100 199) scale(0.94)" fill="none" stroke="#E0B354" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M-7 5H-3V-4H3V-6H7"/><circle cx="-7" cy="5" r="1.7" fill="#E0B354" stroke="none"/><circle cx="7" cy="-6" r="1.7" fill="#E0B354" stroke="none"/></g>
+<text x="126" y="203" font-size="11.2" fill="#E0B354" font-weight="700" letter-spacing="1.45">CORRELATED RUN EVENTS</text>
+<rect x="88" y="216" width="221.96" height="25" rx="7" fill="#102A3E" stroke="#2C4E66" stroke-width="1"/>
+<text x="198.98" y="231.97" font-size="10.2" fill="#F2D391" font-weight="600" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">.poseidon/logs/poseidon.log.jsonl</text>
+<text x="88" y="268" font-size="10.2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace" font-weight="500"><tspan fill="#748DA4">{</tspan><tspan fill="#9FB3C8">&quot;event&quot;:</tspan><tspan fill="#67C7D4">&quot;phase_start&quot;</tspan><tspan fill="#748DA4">,</tspan><tspan fill="#9FB3C8">&quot;phase&quot;:</tspan><tspan fill="#F2D391">&quot;1b&quot;</tspan><tspan fill="#748DA4">}</tspan></text>
+<text x="88" y="291" font-size="10.2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace" font-weight="500"><tspan fill="#748DA4">{</tspan><tspan fill="#9FB3C8">&quot;event&quot;:</tspan><tspan fill="#67C7D4">&quot;policy_decision&quot;</tspan><tspan fill="#748DA4">,</tspan><tspan fill="#9FB3C8">&quot;rule_id&quot;:</tspan><tspan fill="#F2D391">&quot;deny-herdr&quot;</tspan><tspan fill="#748DA4">}</tspan></text>
+<text x="88" y="314" font-size="10.2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace" font-weight="500"><tspan fill="#748DA4">{</tspan><tspan fill="#9FB3C8">&quot;event&quot;:</tspan><tspan fill="#67C7D4">&quot;phase_end&quot;</tspan><tspan fill="#748DA4">,</tspan><tspan fill="#9FB3C8">&quot;status&quot;:</tspan><tspan fill="#7ED6A0">&quot;success&quot;</tspan><tspan fill="#748DA4">}</tspan></text>
+<rect x="666" y="164" width="470" height="168" rx="18" fill="#0B1F31" stroke="#23445E" stroke-width="1.3"/>
+<rect x="667.5" y="180" width="4" height="136" rx="2" fill="#7ED6A0" opacity="0.9"/>
+<circle cx="702" cy="199" r="15" fill="#102A3E" stroke="#7ED6A0" stroke-width="1.3" stroke-opacity="0.55"/>
+<g transform="translate(702 199) scale(0.94)" fill="none" stroke="#7ED6A0" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M0 -8L7 -5V0C7 4.5 3.5 7 0 8.5C-3.5 7 -7 4.5 -7 0V-5Z"/><path d="M-2.8 0.2L-0.7 2.4L3.2 -2"/></g>
+<text x="728" y="203" font-size="11.2" fill="#E0B354" font-weight="700" letter-spacing="1.45">POLICIES &amp; DELIVERY</text>
+<circle cx="694" cy="237.7" r="2.3" fill="#E0B354"/>
+<text x="706" y="242" font-size="12.6" fill="#9FB3C8" font-weight="400">Policies evaluated once at terminal state.</text>
+<circle cx="694" cy="260.2" r="2.3" fill="#E0B354"/>
+<text x="706" y="264.5" font-size="12.6" fill="#9FB3C8" font-weight="400">First match → policy_decision (audit-only).</text>
+<circle cx="694" cy="282.7" r="2.3" fill="#E0B354"/>
+<text x="706" y="287" font-size="12.6" fill="#9FB3C8" font-weight="400">OTLP export: 5s budget + one retry.</text>
+<circle cx="694" cy="305.2" r="2.3" fill="#E0B354"/>
+<text x="706" y="309.5" font-size="12.6" fill="#9FB3C8" font-weight="400">Export failures never change the result.</text>
+<path d="M 600 332 L 600 346" fill="none" stroke="#36617F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 190.5 346 L 1009.5 346" fill="none" stroke="#36617F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="190.5" cy="346" r="2.7" fill="#36617F"/>
+<path d="M 190.5 346 L 190.5 378" fill="none" stroke="#36617F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="190.5,378 186.6,370.5 194.4,370.5" fill="#36617F"/>
+<circle cx="463.5" cy="346" r="2.7" fill="#36617F"/>
+<path d="M 463.5 346 L 463.5 378" fill="none" stroke="#36617F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="463.5,378 459.6,370.5 467.4,370.5" fill="#36617F"/>
+<circle cx="736.5" cy="346" r="2.7" fill="#36617F"/>
+<path d="M 736.5 346 L 736.5 378" fill="none" stroke="#36617F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="736.5,378 732.6,370.5 740.4,370.5" fill="#36617F"/>
+<circle cx="1009.5" cy="346" r="2.7" fill="#36617F"/>
+<path d="M 1009.5 346 L 1009.5 378" fill="none" stroke="#36617F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="1009.5,378 1005.6,370.5 1013.4,370.5" fill="#36617F"/>
+<rect x="64" y="382" width="253" height="222" rx="16" fill="#0D2539" stroke="#23445E" stroke-width="1.25"/>
+<circle cx="97" cy="416" r="15" fill="#102A3E" stroke="#E0B354" stroke-width="1.3" stroke-opacity="0.55"/>
+<g transform="translate(97 416) scale(0.94)" fill="none" stroke="#E0B354" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M-5 -8H2L6 -4V8H-5Z"/><path d="M2 -8V-4H6"/><path d="M-2 1H3M-2 4H3"/></g>
+<text x="121" y="420" font-size="10.8" fill="#E0B354" font-weight="700" letter-spacing="1.35">JSONL LOG</text>
+<text x="82" y="458" font-size="19.5" fill="#F2F5F8" font-weight="700" font-family="Georgia, &#x27;Times New Roman&#x27;, &#x27;DejaVu Serif&#x27;, serif">JSONL journal</text>
+<rect x="82" y="470" width="217" height="44" rx="10" fill="#081A2B" stroke="#23445E" stroke-width="1"/>
+<text x="92" y="495.4" font-size="10" fill="#F2D391" font-weight="500" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">POSEIDON_LOG_JSON=1</text>
+<text x="82" y="536" font-size="12.3" fill="#9FB3C8" font-weight="400">Correlated run events,</text>
+<text x="82" y="554.5" font-size="9.9" fill="#F2D391" font-weight="500" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">.poseidon/logs/poseidon.log.jsonl</text>
+<text x="82" y="573" font-size="12.3" fill="#9FB3C8" font-weight="400">one line per event.</text>
+<rect x="337" y="382" width="253" height="222" rx="16" fill="#0D2539" stroke="#23445E" stroke-width="1.25"/>
+<circle cx="370" cy="416" r="15" fill="#102A3E" stroke="#67C7D4" stroke-width="1.3" stroke-opacity="0.55"/>
+<g transform="translate(370 416) scale(0.94)" fill="none" stroke="#67C7D4" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M-7 5H-3V-4H3V-6H7"/><circle cx="-7" cy="5" r="1.7" fill="#67C7D4" stroke="none"/><circle cx="7" cy="-6" r="1.7" fill="#67C7D4" stroke="none"/></g>
+<text x="394" y="420" font-size="10.8" fill="#67C7D4" font-weight="700" letter-spacing="1.35">OTLP TRACES</text>
+<text x="355" y="458" font-size="19.5" fill="#F2F5F8" font-weight="700" font-family="Georgia, &#x27;Times New Roman&#x27;, &#x27;DejaVu Serif&#x27;, serif">OTLP traces</text>
+<rect x="355" y="470" width="217" height="44" rx="10" fill="#081A2B" stroke="#23445E" stroke-width="1"/>
+<text x="365" y="495.4" font-size="10" fill="#F2D391" font-weight="500" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">POSEIDON_OTLP_ENDPOINT</text>
+<text x="355" y="536" font-size="12.3" fill="#9FB3C8" font-weight="400">Buffered during the run,</text>
+<text x="355" y="554.5" font-size="12.3" fill="#9FB3C8" font-weight="400">flushed once at terminal</text>
+<text x="355" y="573" font-size="12.3" fill="#9FB3C8" font-weight="400">state: 5s + one retry.</text>
+<rect x="610" y="382" width="253" height="222" rx="16" fill="#0D2539" stroke="#23445E" stroke-width="1.25"/>
+<circle cx="643" cy="416" r="15" fill="#102A3E" stroke="#7ED6A0" stroke-width="1.3" stroke-opacity="0.55"/>
+<g transform="translate(643 416) scale(0.94)" fill="none" stroke="#7ED6A0" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M-6 6V1M0 6V-5M6 6V-2" stroke-width="2.6"/></g>
+<text x="667" y="420" font-size="10.8" fill="#7ED6A0" font-weight="700" letter-spacing="1.35">OTLP METRICS</text>
+<text x="628" y="458" font-size="19.5" fill="#F2F5F8" font-weight="700" font-family="Georgia, &#x27;Times New Roman&#x27;, &#x27;DejaVu Serif&#x27;, serif">OTLP metrics</text>
+<rect x="628" y="470" width="217" height="44" rx="10" fill="#081A2B" stroke="#23445E" stroke-width="1"/>
+<text x="638" y="495.4" font-size="10" fill="#F2D391" font-weight="500" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">POSEIDON_OTLP_METRICS_ENDPOINT</text>
+<text x="628" y="536" font-size="12.3" fill="#9FB3C8" font-weight="400">Phase duration, outcomes,</text>
+<text x="628" y="554.5" font-size="12.3" fill="#9FB3C8" font-weight="400">LiteLLM tokens and cost.</text>
+<text x="628" y="573" font-size="12.3" fill="#9FB3C8" font-weight="400">Local CLIs: no token metrics.</text>
+<rect x="883" y="382" width="253" height="222" rx="16" fill="#0D2539" stroke="#23445E" stroke-width="1.25"/>
+<circle cx="916" cy="416" r="15" fill="#102A3E" stroke="#F2D391" stroke-width="1.3" stroke-opacity="0.55"/>
+<g transform="translate(916 416) scale(0.94)" fill="none" stroke="#F2D391" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M-6 4H6L4.5 1.5V-2A4.5 4.5 0 0 0-4.5 -2V1.5Z"/><path d="M-2 6.5a2 2 0 0 0 4 0"/></g>
+<text x="940" y="420" font-size="10.8" fill="#F2D391" font-weight="700" letter-spacing="1.35">ALERTS</text>
+<text x="901" y="458" font-size="19.5" fill="#F2F5F8" font-weight="700" font-family="Georgia, &#x27;Times New Roman&#x27;, &#x27;DejaVu Serif&#x27;, serif">Terminal alerts</text>
+<rect x="901" y="470" width="217" height="44" rx="10" fill="#081A2B" stroke="#23445E" stroke-width="1"/>
+<text x="911" y="488.5" font-size="9.1" fill="#F2D391" font-weight="500" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">POSEIDON_NOTIFY_DESKTOP=1</text>
+<text x="911" y="502" font-size="9.1" fill="#F2D391" font-weight="500" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">POSEIDON_NOTIFY_WEBHOOK_URL</text>
+<text x="901" y="536" font-size="12.3" fill="#9FB3C8" font-weight="400">One desktop or webhook alert</text>
+<text x="901" y="554.5" font-size="12.3" fill="#9FB3C8" font-weight="400">per started run, on success</text>
+<text x="901" y="573" font-size="12.3" fill="#9FB3C8" font-weight="400">or failure. Best-effort.</text>
+</svg>

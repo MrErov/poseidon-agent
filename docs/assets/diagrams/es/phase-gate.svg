@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" role="img" aria-labelledby="poseidon-phase-gate-title poseidon-phase-gate-desc">
+<title id="poseidon-phase-gate-title">Seis fases, un gate duro</title>
+<desc id="poseidon-phase-gate-desc">Pipeline de las seis fases de Keel Nav: 0 Contexto, 1a Spec, 1b Auditoría Goldfish, 2 TDD estricto, 3 ODD Vertical Slice y 4 Control de drift. Un gate destacado bloquea la Fase 2 hasta que el estado de la spec sea audited o approved; los veredictos salen del frontmatter de auditoría, nunca del texto libre.</desc>
+<defs>
+<linearGradient id="poseidon-phase-gate-bg" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0%" stop-color="#05101C"/>
+<stop offset="100%" stop-color="#0A2137"/>
+</linearGradient>
+<radialGradient id="poseidon-phase-gate-glow-a" cx="12%" cy="0%" r="72%">
+<stop offset="0%" stop-color="#2E6E92" stop-opacity="0.30"/>
+<stop offset="100%" stop-color="#2E6E92" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="poseidon-phase-gate-glow-b" cx="100%" cy="100%" r="58%">
+<stop offset="0%" stop-color="#E0B354" stop-opacity="0.10"/>
+<stop offset="100%" stop-color="#E0B354" stop-opacity="0"/>
+</radialGradient>
+<pattern id="poseidon-phase-gate-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+<path d="M40 0H0V40" fill="none" stroke="#9FB3C8" stroke-opacity="0.045" stroke-width="1"/>
+</pattern>
+<clipPath id="poseidon-phase-gate-clip"><rect width="1200" height="660" rx="26"/>
+</clipPath>
+</defs>
+<g clip-path="url(#poseidon-phase-gate-clip)">
+<rect width="1200" height="660" fill="url(#poseidon-phase-gate-bg)"/>
+<rect width="1200" height="660" fill="url(#poseidon-phase-gate-grid)"/>
+<rect width="1200" height="660" fill="url(#poseidon-phase-gate-glow-a)"/>
+<rect width="1200" height="660" fill="url(#poseidon-phase-gate-glow-b)"/>
+</g>
+<rect x="0.75" y="0.75" width="1198.5" height="658.5" rx="25.25" fill="none" stroke="#1C3A52" stroke-width="1.5"/>
+<circle cx="78" cy="52" r="14" fill="#102A3E" stroke="#E0B354" stroke-width="1.3" stroke-opacity="0.6"/>
+<g transform="translate(78 52) scale(0.82)" fill="none" stroke="#E0B354" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M0 -7V8"/><path d="M-6 -8V-2C-6 2 -3 4 0 4C3 4 6 2 6 -2V-8"/><path d="M0 -10V8"/></g>
+<text x="102" y="57" font-size="12" fill="#E0B354" font-weight="700" letter-spacing="2.1" opacity="0.95">01 · EL GATE DE 6 FASES</text>
+<text x="64" y="104" font-size="37" font-weight="700" font-family="Georgia, &#x27;Times New Roman&#x27;, &#x27;DejaVu Serif&#x27;, serif" xml:space="preserve"><tspan fill="#F2F5F8">Seis fases, </tspan><tspan fill="#E0B354">un gate duro.</tspan></text>
+<text x="64" y="136" font-size="15.3" fill="#9FB3C8" font-weight="400">La Fase 2 no puede llamar a un modelo hasta que la spec esté auditada o aprobada.</text>
+<rect x="81" y="166" width="158" height="186" rx="16" fill="#0D2539" stroke="#23445E" stroke-width="1.3"/>
+<text x="97" y="202" font-size="21" fill="#E0B354" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">0</text>
+<text x="97" y="238" font-size="15.5" fill="#F2F5F8" font-weight="700">Contexto</text>
+<text x="97" y="280" font-size="12.4" fill="#9FB3C8" font-weight="400">Arranque</text>
+<rect x="93" y="316" width="134" height="25" rx="7" fill="#081A2B" stroke="#23445E" stroke-width="1"/>
+<text x="160" y="331.97" font-size="10.2" fill="#F2D391" font-weight="600" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">--phase 0</text>
+<path d="M 240 259 L 255 259" fill="none" stroke="#36617F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="255,259 247.5,262.9 247.5,255.1" fill="#36617F"/>
+<rect x="257" y="166" width="158" height="186" rx="16" fill="#0D2539" stroke="#23445E" stroke-width="1.3"/>
+<text x="273" y="202" font-size="21" fill="#E0B354" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">1a</text>
+<text x="273" y="238" font-size="15.5" fill="#F2F5F8" font-weight="700">Spec</text>
+<text x="273" y="280" font-size="12.4" fill="#9FB3C8" font-weight="400">Escribe la spec</text>
+<rect x="269" y="316" width="134" height="25" rx="7" fill="#081A2B" stroke="#23445E" stroke-width="1"/>
+<text x="336" y="331.97" font-size="10.2" fill="#F2D391" font-weight="600" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">--phase 1a</text>
+<path d="M 416 259 L 431 259" fill="none" stroke="#36617F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="431,259 423.5,262.9 423.5,255.1" fill="#36617F"/>
+<rect x="433" y="166" width="158" height="186" rx="16" fill="#0D2539" stroke="#23445E" stroke-width="1.3"/>
+<text x="449" y="202" font-size="21" fill="#E0B354" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">1b</text>
+<text x="449" y="232" font-size="15.5" fill="#F2F5F8" font-weight="700">Auditoría</text>
+<text x="449" y="252" font-size="15.5" fill="#F2F5F8" font-weight="700">Goldfish</text>
+<text x="449" y="280" font-size="12.4" fill="#9FB3C8" font-weight="400">Revisión aislada</text>
+<rect x="445" y="316" width="134" height="25" rx="7" fill="#081A2B" stroke="#23445E" stroke-width="1"/>
+<text x="512" y="331.97" font-size="10.2" fill="#F2D391" font-weight="600" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">--phase 1b</text>
+<path d="M 592 259 L 607 259" fill="none" stroke="#E0B354" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="607,259 599.5,262.9 599.5,255.1" fill="#E0B354"/>
+<rect x="609" y="166" width="158" height="186" rx="16" fill="#0D2539" stroke="#E0B354" stroke-width="1.9"/>
+<text x="625" y="202" font-size="21" fill="#E0B354" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">2</text>
+<circle cx="742" cy="195" r="11" fill="#102A3E" stroke="#E0B354" stroke-width="1.3" stroke-opacity="0.55"/>
+<g transform="translate(742 195) scale(0.69)" fill="none" stroke="#E0B354" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="-7" y="-2" width="14" height="11" rx="2.5"/><path d="M-4.5 -2v-3a4.5 4.5 0 0 1 9 0v3"/><circle cx="0" cy="3.5" r="1.4" fill="#E0B354" stroke="none"/></g>
+<text x="625" y="238" font-size="15.5" fill="#F2F5F8" font-weight="700">TDD estricto</text>
+<text x="625" y="280" font-size="12.4" fill="#9FB3C8" font-weight="400">Rojo → verde</text>
+<rect x="621" y="316" width="134" height="25" rx="7" fill="#081A2B" stroke="#23445E" stroke-width="1"/>
+<text x="688" y="331.97" font-size="10.2" fill="#F2D391" font-weight="600" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">--phase 2</text>
+<path d="M 768 259 L 783 259" fill="none" stroke="#36617F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="783,259 775.5,262.9 775.5,255.1" fill="#36617F"/>
+<rect x="785" y="166" width="158" height="186" rx="16" fill="#0D2539" stroke="#23445E" stroke-width="1.3"/>
+<text x="801" y="202" font-size="21" fill="#E0B354" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">3</text>
+<text x="801" y="232" font-size="15.5" fill="#F2F5F8" font-weight="700">ODD Vertical</text>
+<text x="801" y="252" font-size="15.5" fill="#F2F5F8" font-weight="700">Slice</text>
+<text x="801" y="280" font-size="12.4" fill="#9FB3C8" font-weight="400">Un vertical slice</text>
+<rect x="797" y="316" width="134" height="25" rx="7" fill="#081A2B" stroke="#23445E" stroke-width="1"/>
+<text x="864" y="331.97" font-size="10.2" fill="#F2D391" font-weight="600" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">--phase 3</text>
+<path d="M 944 259 L 959 259" fill="none" stroke="#36617F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="959,259 951.5,262.9 951.5,255.1" fill="#36617F"/>
+<rect x="961" y="166" width="158" height="186" rx="16" fill="#0D2539" stroke="#23445E" stroke-width="1.3"/>
+<text x="977" y="202" font-size="21" fill="#E0B354" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">4</text>
+<text x="977" y="232" font-size="15.5" fill="#F2F5F8" font-weight="700">Control de</text>
+<text x="977" y="252" font-size="15.5" fill="#F2F5F8" font-weight="700">drift</text>
+<text x="977" y="280" font-size="12.4" fill="#9FB3C8" font-weight="400">Detecta drift</text>
+<rect x="973" y="316" width="134" height="25" rx="7" fill="#081A2B" stroke="#23445E" stroke-width="1"/>
+<text x="1040" y="331.97" font-size="10.2" fill="#F2D391" font-weight="600" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">--phase 4</text>
+<rect x="81" y="382" width="1038" height="222" rx="20" fill="#0B1F31" stroke="#23445E" stroke-width="1.3"/>
+<rect x="82.5" y="398" width="4" height="190" rx="2" fill="#E0B354" opacity="0.9"/>
+<circle cx="140" cy="470" r="27" fill="#102A3E" stroke="#E0B354" stroke-width="1.3" stroke-opacity="0.55"/>
+<g transform="translate(140 470) scale(1.69)" fill="none" stroke="#E0B354" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="-7" y="-2" width="14" height="11" rx="2.5"/><path d="M-4.5 -2v-3a4.5 4.5 0 0 1 9 0v3"/><circle cx="0" cy="3.5" r="1.4" fill="#E0B354" stroke="none"/></g>
+<text x="184" y="460" font-size="20.5" fill="#F2F5F8" font-weight="700">Gate de Fase 2</text>
+<text x="184" y="486" font-size="13.2" fill="#9FB3C8" font-weight="400">Antes de cualquier llamada</text>
+<text x="184" y="504" font-size="13.2" fill="#9FB3C8" font-weight="400">al modelo</text>
+<rect x="184" y="528" width="173" height="27" rx="7" fill="#102A3E" stroke="#2C4E66" stroke-width="1"/>
+<text x="270.5" y="544.97" font-size="10.2" fill="#F2D391" font-weight="600" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">specs/&lt;name&gt;.audit.&lt;N&gt;.md</text>
+<line x1="412" y1="408" x2="412" y2="578" stroke="#23445E" stroke-width="1.2"/>
+<text x="438" y="420" font-size="11.2" fill="#E0B354" font-weight="700" letter-spacing="1.3">ESTADO DE SPEC PERMITIDO</text>
+<rect x="438" y="434" width="107.44" height="36" rx="10" fill="#0F2C2B" stroke="#3F7A5E" stroke-width="1.2"/>
+<circle cx="457" cy="452" r="8.5" fill="#7ED6A0"/>
+<g transform="translate(457 452)"><path d="M-3.5 0.2L-1.1 2.6L3.8 -2.4" fill="none" stroke="#052018" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="474" y="456.62" font-size="13.2" fill="#7ED6A0" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">audited</text>
+<rect x="555.44" y="434" width="115.36" height="36" rx="10" fill="#0F2C2B" stroke="#3F7A5E" stroke-width="1.2"/>
+<circle cx="574.44" cy="452" r="8.5" fill="#7ED6A0"/>
+<g transform="translate(574.44 452)"><path d="M-3.5 0.2L-1.1 2.6L3.8 -2.4" fill="none" stroke="#052018" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="591.44" y="456.62" font-size="13.2" fill="#7ED6A0" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">approved</text>
+<path d="M 686.8 452 L 720.8 452" fill="none" stroke="#7ED6A0" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="720.8,452 713.3,455.9 713.3,448.1" fill="#7ED6A0"/>
+<rect x="726.8" y="434" width="138.22" height="36" rx="10" fill="#102A3E" stroke="#3F7A5E" stroke-width="1.2"/>
+<circle cx="745.8" cy="452" r="8.5" fill="#7ED6A0"/>
+<g transform="translate(745.8 452)"><path d="M-3.5 0.2L-1.1 2.6L3.8 -2.4" fill="none" stroke="#052018" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="762.8" y="456.76" font-size="13.6" fill="#7ED6A0" font-weight="650">Fase 2 inicia</text>
+<text x="438" y="506" font-size="11.2" fill="#F08A7E" font-weight="700" letter-spacing="1.3">BLOQUEADO</text>
+<rect x="438" y="520" width="91.6" height="36" rx="10" fill="#2A181B" stroke="#6B3E42" stroke-width="1.2"/>
+<circle cx="457" cy="538" r="8.5" fill="#F08A7E"/>
+<g transform="translate(457 538)"><path d="M-3 -3L3 3M3 -3L-3 3" fill="none" stroke="#220B0D" stroke-width="1.9" stroke-linecap="round"/></g>
+<text x="474" y="542.62" font-size="13.2" fill="#F08A7E" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">draft</text>
+<rect x="539.6" y="520" width="218.32" height="36" rx="10" fill="#2A181B" stroke="#6B3E42" stroke-width="1.2"/>
+<circle cx="558.6" cy="538" r="8.5" fill="#F08A7E"/>
+<g transform="translate(558.6 538)"><path d="M-3 -3L3 3M3 -3L-3 3" fill="none" stroke="#220B0D" stroke-width="1.9" stroke-linecap="round"/></g>
+<text x="575.6" y="542.62" font-size="13.2" fill="#F08A7E" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">cualquier otro estado</text>
+<path d="M 773.92 538 L 807.92 538" fill="none" stroke="#F08A7E" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="807.92,538 800.42,541.9 800.42,534.1" fill="#F08A7E"/>
+<rect x="813.92" y="520" width="157.26" height="36" rx="10" fill="#081A2B" stroke="#23445E" stroke-width="1.2"/>
+<circle cx="832.92" cy="538" r="8.5" fill="#F08A7E"/>
+<g transform="translate(832.92 538)"><path d="M-3 -3L3 3M3 -3L-3 3" fill="none" stroke="#220B0D" stroke-width="1.9" stroke-linecap="round"/></g>
+<text x="849.92" y="542.76" font-size="13.6" fill="#9FB3C8" font-weight="650">Fase 2 no inicia</text>
+<text x="438" y="582" font-size="12.7" fill="#9FB3C8" font-weight="400">Los veredictos salen del frontmatter de auditoría — el texto libre se ignora.</text>
+</svg>
