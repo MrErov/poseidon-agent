@@ -522,11 +522,11 @@ This repository ships a working `.meta-skills/` directory, so a fresh clone can 
 
 ## Changelog Highlights
 
+- **v4.7.0 — OpenCode provisioning and authenticated Graphify:** authenticated Graphify MCP handshake, read-only `provision plan` and repo-local `provision apply` with backups, canonical skills bundled in standalone binaries, and a Goldfish title fix.
 - **v4.6.0 — Auditable governance and workspace control:** versioned events, staged policy enforcement, SHA-256 evidence manifests, checks sidecars, human override provenance, security doctor, snapshots and selective rollback, Poseidon Lens, artifact integrity gates and reproducible CI.
 - **v4.5.0 — Notifications and CLI checks:** opt-in desktop/webhook alerts on terminal runs, `poseidon models check`, enriched `status` and extended `doctor` coverage.
 - **v4.4.0 — Real observability metrics:** one-shot OTLP run metrics, live Prometheus panels, LiteLLM tokens/cost, and a verified local Grafana stack.
 - **v4.3.0 — End-to-end observability:** correlated OTLP export, automatic Grafana dashboards, and auditable YAML policy decisions.
-- **v4.2.0 — Workspace & observability:** opt-in ICM/Obsidian mirror, correlated JSONL logs, and hygiene tooling for audits and scratch files.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history, including the 3.x line.
 

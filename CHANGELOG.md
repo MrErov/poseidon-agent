@@ -1,5 +1,25 @@
 ## [Unreleased]
 
+## [4.7.0] - 2026-12-17
+
+### Added
+- **Authenticated Graphify MCP client (US-024)**: `fetch_graph_context` performs the opt-in Streamable HTTP JSON-RPC 2.0 handshake (`initialize` → `notifications/initialized` → `tools/call query_graph`) with `Authorization: Bearer` from `GRAPHIFY_MCP_TOKEN`, parses JSON or SSE responses, propagates `Mcp-Session-Id`/`MCP-Protocol-Version`, applies a 10 s per-request timeout and returns `""` on any failure without leaking the token; phases `spec` and `goldfish` inject the returned text as a code-graph block.
+- **Read-only OpenCode provisioning plan (US-025)**: `poseidon provision plan [--json]` inspects only repo-local `config.yaml`, `opencode.json`/`opencode.jsonc` and `.meta-skills/` against bundled canonical skills, emitting a deterministic schema-v1 plan with fixed action/status/reason/hash vocabulary and no writes, network, subprocess, global config or vault access.
+- **Repo-local OpenCode provisioning apply (US-026)**: `poseidon provision apply [--json] [--apply]` previews read-only by default and writes only fresh `create`/`update` items with `--apply` after fail-closed unsupported/stale validation, using per-file atomic writes and exact previous-byte backups under `.poseidon/provision-backups/<sha256>/...`.
+- **Canonical skills in standalone binaries (US-027)**: `build.spec` bundles the six canonical `.meta-skills/*.md` files under `poseidon/.meta-skills` using concrete data tuples, so the PyInstaller onefile binary resolves them from `_MEIPASS/poseidon/.meta-skills` with no runtime change; a packaging contract test pins parity with `provision.SKILL_FILES`, the CI `package` job runs a wheel provisioning smoke and the release jobs run binary provisioning smokes on Windows, Linux and macOS before upload.
+
+### Changed
+- **Provisioning context documentation**: `docs/context/cli.md` now documents the provision plan/apply contracts and the standalone-binary skill resolution, including the `build.spec` parity requirement.
+- **CI and release verification**: the wheel and standalone-binary smokes assert the 8-item plan, `changed=8`/`changed=0`, byte-equal canonical skills and no `.poseidon` for an all-unchanged apply.
+
+### Fixed
+- **Goldfish audit title validation (US-023 dogfood)**: report validation, the demo fixture and tests now use the correctly spelled `# GOLDFISH AUDIT:` title instead of requiring `# GOLFISH AUDIT:`.
+
+### Verification
+- Full suite: `1235 passed, 11 skipped` on Windows (Python 3.12); `ruff check .` and `uv lock --check` clean.
+- Local wheel smoke: 8 create items, apply `changed=8` with six canonical skills byte-equal to the checkout, second apply `changed=0`; local PyInstaller archive inspection found the six `poseidon/.meta-skills/*.md` entries with byte-equal hashes.
+- Dogfood specs US-024 through US-027 certified locally (Goldfish audited with 0 blocking findings, Drift no-drift).
+
 ## [4.6.0] - 2026-12-17
 
 ### Added
