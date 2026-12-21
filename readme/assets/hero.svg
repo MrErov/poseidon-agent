@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 450" width="1200" height="450" role="img" aria-labelledby="poseidon-hero-title poseidon-hero-desc">
+  <title id="poseidon-hero-title">Poseidon Agent — a gated workflow for coding agents</title>
+  <desc id="poseidon-hero-desc">Poseidon Agent puts Claude Code, Codex or OpenCode through six phases. A hard gate blocks the TDD phase until an independent audit accepts the spec. Alpha v4.7.0, Python 3.10+, MIT. Real offline demo output: 1 spec written, 1 audit rejected, 2 gates blocked, 0 lines of code written.</desc>
+  <defs>
+    <linearGradient id="hero-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#061321"/>
+      <stop offset="100%" stop-color="#0A2137"/>
+    </linearGradient>
+    <radialGradient id="hero-sea" cx="8%" cy="0%" r="72%">
+      <stop offset="0%" stop-color="#2E6E92" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#2E6E92" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="hero-gold" cx="100%" cy="92%" r="54%">
+      <stop offset="0%" stop-color="#E0B354" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#E0B354" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="hero-clip">
+      <rect width="1200" height="450" rx="26"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#hero-clip)">
+    <rect width="1200" height="450" fill="url(#hero-bg)"/>
+    <rect width="1200" height="450" fill="url(#hero-sea)"/>
+    <rect width="1200" height="450" fill="url(#hero-gold)"/>
+  </g>
+  <rect x="0.75" y="0.75" width="1198.5" height="448.5" rx="25.25" fill="none" stroke="#1C3A52" stroke-width="1.5"/>
+
+  <g id="title-block">
+    <circle cx="72" cy="70" r="15" fill="#0D2539" stroke="#E0B354" stroke-width="1.5" stroke-opacity="0.7"/>
+    <g transform="translate(72 70) scale(0.74)" fill="none" stroke="#E0B354" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="-7" y="-2" width="14" height="11" rx="2.5"/>
+      <path d="M-4.5 -2v-3a4.5 4.5 0 0 1 9 0v3"/>
+      <circle cx="0" cy="3.5" r="1.4" fill="#E0B354" stroke="none"/>
+    </g>
+    <text x="98" y="78" font-size="26" font-weight="700" letter-spacing="1.6" fill="#E0B354" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">ALPHA v4.7.0 · LOCAL CLI</text>
+
+    <text x="56" y="152" font-size="78" font-weight="800" letter-spacing="-1.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"><tspan fill="#F2F5F8">Poseidon </tspan><tspan fill="#E0B354">Agent</tspan></text>
+
+    <text x="56" y="214" font-size="44" font-weight="500" fill="#E4EDF5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Put Claude Code, Codex or</text>
+    <text x="56" y="260" font-size="44" font-weight="500" fill="#E4EDF5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">OpenCode through six phases.</text>
+    <text x="56" y="306" font-size="44" font-weight="500" fill="#E4EDF5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">TDD waits for a blind audit</text>
+    <text x="56" y="352" font-size="44" font-weight="500" fill="#E4EDF5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">to accept the spec.</text>
+
+    <text x="56" y="413" font-size="27" font-weight="600" letter-spacing="0.4" fill="#9FB3C8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">Python 3.10+ · MIT</text>
+  </g>
+
+  <g id="demo-proof">
+    <rect x="734" y="56" width="410" height="356" rx="18" fill="#0A1E31" stroke="#23445E" stroke-width="1.5"/>
+    <rect x="734" y="92" width="4" height="60" rx="2" fill="#E0B354"/>
+
+    <circle cx="764" cy="86" r="5" fill="#2E6E92"/>
+    <circle cx="782" cy="86" r="5" fill="#E0B354"/>
+    <circle cx="800" cy="86" r="5" fill="#F08A7E"/>
+    <text x="820" y="92" font-size="20" font-weight="600" fill="#9FB3C8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">poseidon demo</text>
+    <line x1="758" y1="112" x2="1120" y2="112" stroke="#1C3A52" stroke-width="1.2"/>
+
+    <text x="758" y="154" font-size="24" font-weight="700" fill="#F2F5F8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace"><tspan fill="#E0B354">$</tspan> poseidon demo</text>
+
+    <text x="758" y="204" font-size="25" font-weight="600" fill="#E4EDF5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">1 spec written</text>
+    <text x="758" y="244" font-size="25" font-weight="600" fill="#F08A7E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">1 audit rejected</text>
+    <text x="758" y="284" font-size="25" font-weight="700" fill="#E0B354" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">2 gates blocked</text>
+    <text x="758" y="324" font-size="25" font-weight="700" fill="#8ED6A8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">0 lines of code written</text>
+
+    <line x1="758" y1="346" x2="1120" y2="346" stroke="#1C3A52" stroke-width="1.2"/>
+    <text x="758" y="381" font-size="19" font-weight="600" fill="#9FB3C8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">real gates · stubbed model</text>
+  </g>
+</svg>

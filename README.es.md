@@ -1,146 +1,127 @@
-<div align="center">
-  <img src="docs/assets/logo.png" alt="Poseidon Agent con linterna y tridente" width="150">
-  <h1>🔱 Poseidon Agent</h1>
-  <p><strong>Ponga Claude Code, Codex u OpenCode dentro de un flujo de trabajo de 6 fases con gates.</strong></p>
-  <p>Agentes de IA auditables con memoria aislada, gates determinísticos, TDD estricto y control de drift — en el plan que ya paga.</p>
-  <p>
-    <a href="https://github.com/MrErov/poseidon-agent/releases/latest">
-      <img alt="Release" src="https://img.shields.io/github/v/release/MrErov/poseidon-agent?include_prereleases&sort=semver" />
-    </a>
-    <a href="https://github.com/MrErov/poseidon-agent/actions/workflows/ci.yml">
-      <img alt="Build Status" src="https://img.shields.io/github/actions/workflow/status/MrErov/poseidon-agent/ci.yml?branch=main" />
-    </a>
-    <a href="https://github.com/MrErov/poseidon-agent/actions/workflows/codeql.yml">
-      <img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/MrErov/poseidon-agent/codeql.yml?branch=main&label=CodeQL" />
-    </a>
-    <a href="https://github.com/MrErov/poseidon-agent/blob/main/LICENSE">
-      <img alt="License" src="https://img.shields.io/badge/license-MIT-green.svg" />
-    </a>
-    <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg" />
-    <a href="https://github.com/MrErov/poseidon-agent/stargazers">
-      <img alt="Stars" src="https://img.shields.io/github/stars/MrErov/poseidon-agent?style=social" />
-    </a>
-  </p>
-</div>
-
 <p align="center">
-    <a href="./README.md">English</a> ·
-    <a href="./README.pt.md">Português</a> ·
-    <strong>Español</strong>
+  <img src="readme/assets/hero.svg" width="100%" alt="Poseidon Agent: conduce Claude Code, Codex u OpenCode por seis fases; TDD permanece bloqueado hasta que una auditoría independiente acepte la spec. Alpha v4.7.0, Python 3.10+, MIT.">
 </p>
 
-<img src="docs/assets/demo.gif" alt="Grabación de terminal: poseidon demo ejecuta los gates reales offline y la Fase 2 queda bloqueada hasta que la spec sea auditada" width="100%">
+<p align="center">
+  <a href="./README.md">English</a> ·
+  <strong>Español</strong> ·
+  <a href="./README.pt.md">Português</a>
+</p>
 
-<p align="center"><em>Vea <code>poseidon demo</code> rechazar una spec no conforme offline — sin config, sin clave API.</em></p>
+<p align="center">
+  <a href="https://github.com/MrErov/poseidon-agent/releases/latest">
+    <img alt="Última release" src="https://img.shields.io/github/v/release/MrErov/poseidon-agent?include_prereleases&sort=semver" />
+  </a>
+  <a href="https://github.com/MrErov/poseidon-agent/actions/workflows/ci.yml">
+    <img alt="Estado de CI" src="https://img.shields.io/github/actions/workflow/status/MrErov/poseidon-agent/ci.yml?branch=main&label=CI" />
+  </a>
+  <a href="LICENSE">
+    <img alt="Licencia MIT" src="https://img.shields.io/badge/license-MIT-green.svg" />
+  </a>
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg" />
+</p>
 
-Poseidon es el motor de ejecución determinista para el protocolo **[Keel Nav](https://github.com/MrErov/keel-nav)**. Convierte un mapa guiado en software auditable: aísla memoria, delega inferencia, persiste artefactos y fuerza transiciones de estado — el Navigator mantiene el control en cada paso.
+**Estado: Alpha (v4.7.0), en desarrollo activo.** Poseidon Agent es un CLI local en etapa temprana para desarrolladores que usan Claude Code, Codex u OpenCode. Conduce a esos agentes por seis fases fijas, guarda artefactos revisables y **bloquea la fase de TDD antes de que pueda llamar a un modelo hasta que la especificación (spec) pase una auditoría ciega**. Úselo cuando quiera un rastro de revisión para código escrito por agentes; no es un servicio alojado, un sandbox ni un reemplazo de su agente de codificación.
 
-<p align="center"><strong>Funciona con el executor que ya usa</strong><br>
-Claude Code · Codex · OpenCode · LiteLLM (100+ modelos) · Herdr</p>
+## Vea la compuerta en acción
 
----
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="Grabación de terminal de poseidon demo: se escribe una spec en borrador, la auditoría ciega la rechaza, dos compuertas bloquean la Fase 2 y se escriben 0 líneas de código." width="100%">
+</p>
 
-## Inicio Rápido
+`poseidon demo` ejecuta el runner de fases, la máquina de estados, el parser de veredictos y las compuertas reales contra un proyecto temporal con un modelo stub. No necesita configuración, red ni clave API.
 
-**Use el plan de IA que ya tiene.** Poseidon conduce Claude Code, Codex u OpenCode a través de seis fases con gates; nunca pide su propia clave API.
-
-```bash
-# 1. Instale (Python 3.10+). Aún no está en PyPI, así que instale desde Git.
-uv tool install "git+https://github.com/MrErov/poseidon-agent"
-
-# 2. En su proyecto, copie .meta-skills/ de este repositorio y ejecute:
-poseidon config init
-poseidon doctor
-poseidon run -i
-
-# 3. Vea un gate rechazar una spec en segundos — offline, sin config, sin clave API
-poseidon demo
+```text
+$ poseidon demo
+...
+1 spec written
+1 audit rejected
+2 gates blocked
+0 lines of code written
 ```
 
-¿Sin Python? Descargue un binario standalone de [Releases](https://github.com/MrErov/poseidon-agent/releases/latest).
+[Versión SVG estática](docs/assets/demo.svg) de la grabación.
 
-**Configuración completa, credenciales y opciones de executor:** [Guía de inicio rápido](docs/es/quickstart.md) · [Instalación](docs/es/installation.md)
+## Inicio rápido
 
----
+Requiere **Python 3.10+** y un CLI local de codificación (Claude Code, Codex u OpenCode) o credenciales de proveedor LiteLLM. Poseidon **aún no está en PyPI**; instálelo desde Git o descargue un binario independiente de [Releases](https://github.com/MrErov/poseidon-agent/releases/latest).
 
-## Por qué Poseidon
+```bash
+# 1. Instale desde Git con el extra api que usa la configuración por defecto
+uv tool install "poseidon-agent[api] @ git+https://github.com/MrErov/poseidon-agent"
 
-Los agentes de codificación con IA son rápidos produciendo código y débiles probando que es correcto. Poseidon transforma la sesión en un pipeline controlado:
+# 2. Pruebe la compuerta offline: sin config, sin red, sin clave API
+poseidon demo
 
-| Fallo habitual | Qué hace Poseidon |
-|:---|:---|
-| El contexto deriva conforme crece el chat | **Memoria de 3 capas**: memoria fría inmutable en disco, memoria caliente fresca por ejecución, contexto y datos de grafo inyectados solo donde se necesitan |
-| El agente dice "listo" y usted debe confiar | **Evidencia, no auto-reportes**: los veredictos se parsean del frontmatter de auditoría; el texto libre se ignora |
-| Tests se borran para poner el build en verde | **Gates duros**: Fase 2 se niega a iniciar hasta que la spec esté `audited` o `approved` |
-| Nada sobrevive a la sesión | **Artefactos atómicos + logs JSONL**: cada fase escribe un archivo que puede comparar, revisar y retomar |
-| Usted queda atrapado en un proveedor | **Traiga su propio executor**: Claude Code, Codex, OpenCode, o 100+ modelos vía LiteLLM |
-| Usted necesita mantener el mando | **Gates con humano en el loop**: el gatekeeper bloquea trabajo no aprobado; artefactos y veredictos mantienen cada decisión inspeccionable |
+# 3. En su proyecto: previsualice y luego escriba la configuración local
+cd path/to/your-project
+poseidon provision plan
+poseidon provision apply --apply
+poseidon doctor
+```
 
-> **Poseidon no reemplaza al Navigator — hace que la intención del Navigator sea ejecutable y verificable.**
+`poseidon provision apply --apply` escribe `config.yaml`, `opencode.json` y `.meta-skills/` en el proyecto actual. El `config.yaml` generado usa el ejecutor `api`, por eso el paso 1 instala el extra `api`. Si solo usa un CLI local, instale sin `[api]` y elija ese ejecutor con `poseidon config init` en una terminal real; también puede pasar `--executor` a una ejecución puntual. Previsualice primero con `poseidon provision plan` u omita `--apply` para una simulación. `poseidon doctor` comprueba los requisitos del ejecutor configurado. Después continúe con la [Guía de inicio rápido](docs/es/quickstart.md) y la [Instalación](docs/es/installation.md).
 
-**¿Para quién es esto?**
-- Ingenieros usando Claude Code, Codex u OpenCode en código que necesita rastro de revisión.
-- Equipos que quieren TDD forzado por la herramienta, no por disciplina.
-- Cualquiera que tenga que explicar, semanas después, por qué un cambio de IA fue aceptado.
+**Credenciales:** Los ejecutores locales (`claude-code`, `codex`, `opencode`) usan el inicio de sesión o la configuración de proveedor que ya tiene el CLI, así que Poseidon no pide su propia clave en esa ruta. El ejecutor `api` llama a proveedores mediante LiteLLM, por lo que necesita el extra opcional `api` y una clave de proveedor en `.env` (por ejemplo `NVIDIA_NIM_API_KEY`); pase `--model` para sobrescribir la ruta configurada. Vea [Ejecutores](docs/es/executors.md).
+
+¿Sin Python? Hay binarios independientes para Windows, Linux y macOS en [Releases](https://github.com/MrErov/poseidon-agent/releases/latest).
+
+## Dónde encaja
+
+- **CLIs directos de codificación** son más rápidos para ediciones puntuales. Poseidon añade fases fijas, artefactos guardados y una compuerta de auditoría dura cuando necesita un rastro de revisión.
+- **Orquestadores de agentes y frameworks de LLM** sirven para ejecutar o construir sistemas multiagente. Poseidon es un CLI local alrededor de agentes de codificación existentes, no un runtime alojado ni un SDK.
+- **Métodos SDD/TDD** aportan un proceso. Poseidon incluye plantillas de fases y convierte veredictos y compuertas en comprobaciones deterministas, dejando 11 brechas metodológicas documentadas en el texto de las skills y a su criterio.
 
 ## Características
 
-### Seis fases, un gate duro
+### Seis fases, una compuerta dura
 
-<img src="docs/assets/diagrams/es/phase-gate.svg" alt="Las seis fases de Poseidon: la Fase 2 sigue bloqueada hasta que la spec sea auditada o aprobada" width="100%">
+<p align="center">
+  <img src="docs/assets/diagrams/es/phase-gate.svg" alt="Las seis fases de Poseidon: 0 Contexto, 1a Spec, 1b Auditoría Goldfish, 2 TDD estricto, 3 ODD Vertical Slice y 4 Control de drift. Una compuerta destacada bloquea la Fase 2 hasta que la spec esté auditada o aprobada." width="100%">
+</p>
 
-`0 Contexto` → `1a Spec` → `1b Auditoría Goldfish` → `2 TDD estricto` → `3 ODD Vertical Slice` → `4 Control de drift`. La Fase 2 se niega a iniciar hasta que la spec esté `audited` o `approved`, y los veredictos salen del frontmatter de auditoría — nunca del texto libre. [Arquitectura →](docs/es/architecture.md)
+Poseidon implementa el protocolo [Keel Nav](https://github.com/MrErov/keel-nav): `.meta-skills/` contiene los prompts de fase y usted es el **Navigator**, quien aprueba specs y observaciones.
 
-**Más detalles en las guías:** [memoria de tres capas](docs/es/architecture.md#modelo-de-memoria) que ejecuta la auditoría Goldfish sin historial previo · [cinco ejecutores intercambiables](docs/es/executors.md) con las suscripciones que ya paga · [observabilidad JSONL/OTLP](docs/es/observability.md) opt-in con políticas de auditoría y alertas · la [TUI de terminal](docs/es/usage.md#textual-tui) para los mismos gates.
+`0 Contexto` mapea el repositorio · `1a Spec` escribe una spec acotada · `1b Auditoría Goldfish` es una revisión ciega de la spec sin historial de chat previo · `2 TDD estricto` ejecuta rojo-verde-refactor · `3 ODD Vertical Slice` significa Observation-Driven Development (desarrollo guiado por observación): el agente conecta un corte vertical de extremo a extremo y usted lo ejecuta antes de aprobar · `4 Control de drift` compara el resultado con la spec.
 
----
+Antes de que la Fase 2 envíe cualquier prompt a un modelo, la máquina de estados exige que la spec tenga estado `audited` o `approved` (o `implemented` al reingresar a la Fase 2 después de que ya se ejecutó). Solo el frontmatter YAML fija el veredicto; el texto libre que dice «approved» se ignora. La compuerta es determinista; la salida del modelo no lo es.
+
+**Qué impone el motor**
+
+- **Veredictos en frontmatter y artefactos atómicos.** Las specs y los reportes de auditoría, TDD, observación y drift se escriben en `specs/` de forma atómica. Los veredictos se leen del frontmatter YAML, no de stdout. La Fase 0 no crea un artefacto en `specs/`.
+- **Memoria de prompt fresca por fase.** Cada ejecución arma una nueva lista de mensajes, y la auditoría ciega se ejecuta sin historial de chat previo. Esto es aislamiento de contexto, no un sandbox del sistema operativo.
+- **Cinco backends de ejecutor con requisitos distintos.** `claude-code` usa el CLI local `claude`; `codex` usa `codex`; `opencode` usa `opencode`; `api` llama a LiteLLM y necesita el extra opcional `api` más credenciales de proveedor; `herdr` ejecuta agentes en terminales persistentes de Herdr y requiere `hc`. Vea [Ejecutores](docs/es/executors.md).
+- **Observabilidad y políticas opt-in.** Los logs JSONL, las trazas/métricas OTLP y las alertas de terminal son opcionales. Las políticas usan `policy_mode: observe` por defecto (solo aviso); `policy_mode: enforce` puede bloquear reglas deny coincidentes. La exportación es best-effort y nunca cambia el resultado de la fase.
+- **El mismo motor en la terminal.** `poseidon tui` abre la interfaz Textual, y un espejo de workspace opcional puede exportar artefactos a ICM u Obsidian.
+
+Para profundizar, vea la [guía de arquitectura](docs/es/architecture.md), la [guía de observabilidad](docs/es/observability.md) y la [guía del espejo de workspace](docs/es/workspace.md).
+
+## Límites y seguridad
+
+**Límites metodológicos conocidos.** Las skills incluidas de TDD, corte vertical y drift tienen [11 brechas documentadas](docs/known-limitations.md) (en inglés) que el motor no impone:
+
+- **TDD:** no se prescribe un framework de tests, no hay un umbral numérico de cobertura y los tests entre contextos pertenecen a la Fase 3.
+- **Corte vertical:** las herramientas de tests UI y las convenciones de migración de base de datos siguen al repositorio; la lista de observación es texto de chat en vez de una plantilla guardada.
+- **Drift:** encuentra archivos injustificados pero no funciones sin uso; no tiene umbral de complejidad, auditoría de dependencias ni retiro automático de overrides; se ejecuta por spec sin reauditoría entre contextos.
+
+**Seguridad y soporte.** Software Alpha: las correcciones de seguridad cubren `4.7.x`, y solo la última release etiquetada las recibe. Reporte vulnerabilidades en privado mediante [GitHub security advisories](https://github.com/MrErov/poseidon-agent/security/advisories/new); no abra un issue público. La política prevé un acuse en 72 horas. El aislamiento de memoria **no** es un sandbox: un CLI local puede escribir archivos igualmente, así que ejecute fases sobre código que ya haya guardado en un commit y mantenga `.env` fuera de Git. Política completa: [SECURITY.md](SECURITY.md).
 
 ## Documentación
 
-| Documento | Qué cubre |
-|---|---|
-| [Inicio Rápido](docs/es/quickstart.md) | Primer run, demo, checks de gates y credenciales API |
-| [Instalación](docs/es/installation.md) | Requisitos, instalación desde fuente, credenciales y binarios standalone |
-| [Uso](docs/es/usage.md) | Comandos CLI, smart defaults, wizard, TUI y reanudación |
-| [Executores](docs/es/executors.md) | Claude Code, Codex, OpenCode, LiteLLM, roles Herdr y troubleshooting |
-| [Observabilidad](docs/es/observability.md) | Logs JSONL, trazas/métricas OTLP, políticas y notificaciones de terminal |
-| [Espejo de workspace](docs/es/workspace.md) | Exportación opcional a ICM / Obsidian |
-| [Arquitectura](docs/es/architecture.md) | Fases, modelo de memoria, artefactos y máquina de estados |
-| [Protocolo Keel Nav](https://github.com/MrErov/keel-nav) | Metodología y plantillas de fases detrás de Poseidon |
-| [Limitaciones conocidas](docs/known-limitations.md) | Límites actuales y non-goals |
+- [Inicio rápido](docs/es/quickstart.md) — primera ejecución, demo, comprobaciones de compuertas, credenciales
+- [Instalación](docs/es/installation.md) — requisitos, instalación desde fuente, binarios independientes
+- [Uso](docs/es/usage.md) — comandos CLI, asistente, TUI, reanudación
+- [Ejecutores](docs/es/executors.md) — cinco backends, Herdr, solución de problemas
+- [Observabilidad](docs/es/observability.md) — logs JSONL, OTLP, políticas, alertas
+- [Espejo de workspace](docs/es/workspace.md) — exportación opcional a ICM / Obsidian
+- [Arquitectura](docs/es/architecture.md) — fases, modelo de memoria, artefactos, máquina de estados
+- [Protocolo Keel Nav](https://github.com/MrErov/keel-nav) — metodología detrás de las plantillas
+- [Changelog](CHANGELOG.md) — historial de versiones
 
----
+## Contribución
 
-## Desarrollo
-
-Vea [CONTRIBUTING.md](CONTRIBUTING.md) para setup, tests, lint y el flujo de trabajo Keel Nav.
-
-```bash
-uv pip install -e ".[dev]"
-uv run pytest
-uv run ruff check .
-```
-
-Este repositorio incluye un directorio `.meta-skills/` funcional, así que un clon nuevo puede ejecutar cada fase sin copiar las plantillas de Keel Nav.
-
----
-
-## Changelog
-
-Vea [CHANGELOG.md](CHANGELOG.md) para el historial completo. Última release: **v4.7.0** — aprovisionamiento OpenCode y Graphify autenticado.
-
----
-
-## Soporte
-
-- [Contributing](CONTRIBUTING.md) — setup de desarrollo, reglas básicas y cómo mapear un cambio a una fase Keel Nav.
-- [Security policy](SECURITY.md) — versiones soportadas, reporte privado de vulnerabilidades y superficie de ataque local.
-- [Issues](https://github.com/MrErov/poseidon-agent/issues) — bugs y pedidos de features, con formulario para cada uno.
-
-**Si Poseidon le salvó de un mal merge, [dele una estrella al repositorio](https://github.com/MrErov/poseidon-agent/stargazers).** Las estrellas ayudan a otros ingenieros a encontrarlo.
-
----
+Las contribuciones siguen el protocolo que la herramienta impone: specs antes del código, primero un test que falle y un lint limpio. La configuración, las comprobaciones y las reglas están en [CONTRIBUTING.md](CONTRIBUTING.md). Use [Issues](https://github.com/MrErov/poseidon-agent/issues) para errores y solicitudes de funciones, y siga [SECURITY.md](SECURITY.md) para vulnerabilidades en lugar de abrir un issue público.
 
 ## Licencia
 
-Licencia MIT. Vea [LICENSE](LICENSE).
+MIT. Vea [LICENSE](LICENSE).
