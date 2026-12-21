@@ -19,6 +19,9 @@
     <img alt="Licencia MIT" src="https://img.shields.io/badge/license-MIT-green.svg" />
   </a>
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg" />
+  <a href="https://poseidon-agent.apposters.com/">
+    <img alt="Sitio web" src="https://img.shields.io/badge/website-poseidon--agent.apposters.com-4cc9f0" />
+  </a>
 </p>
 
 **Estado: Alpha (v4.7.0), en desarrollo activo.** Poseidon Agent es un CLI local en etapa temprana para desarrolladores que usan Claude Code, Codex u OpenCode. Conduce a esos agentes por seis fases fijas, guarda artefactos revisables y **bloquea la fase de TDD antes de que pueda llamar a un modelo hasta que la especificación (spec) pase una auditoría ciega**. Úselo cuando quiera un rastro de revisión para código escrito por agentes; no es un servicio alojado, un sandbox ni un reemplazo de su agente de codificación.
@@ -108,6 +111,7 @@ Para profundizar, vea la [guía de arquitectura](docs/es/architecture.md), la [g
 
 ## Documentación
 
+- [Sitio web](https://poseidon-agent.apposters.com/) — vista general del proyecto, FAQ e inicio rápido
 - [Inicio rápido](docs/es/quickstart.md) — primera ejecución, demo, comprobaciones de compuertas, credenciales
 - [Instalación](docs/es/installation.md) — requisitos, instalación desde fuente, binarios independientes
 - [Uso](docs/es/usage.md) — comandos CLI, asistente, TUI, reanudación
