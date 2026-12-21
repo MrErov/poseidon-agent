@@ -54,6 +54,8 @@ _FIELDS = {
     "events_hash",
     "created_at",
     "human_override",
+    "tdd_evidence_path",
+    "tdd_evidence_hash",
 }
 
 

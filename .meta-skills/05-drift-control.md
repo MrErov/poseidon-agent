@@ -13,13 +13,15 @@ inputs:
   - code_scope: "git-diff base=<sha> OR files=<explicit list>"
 outputs:
   - "specs/<US-ID>.drift.<N>.md"
-  - "side-effect: spec metadata (status: certified | unchanged, drift_report: path)"
+  - "drift report verdict (Poseidon validates it and applies the spec state transition)"
 estimated_tokens: 2000-3000
 requires: [03-tdd-cycle]
 blocks: []
 ---
 
 # Meta-Skill 05 — Drift Control (Final Certification)
+
+> **State ownership:** Poseidon validates this artifact and applies the spec state transition itself; do not edit the spec frontmatter.
 
 ## Objective
 
@@ -62,10 +64,11 @@ Do not use when:
 ## Agent role
 
 **Allowed:** read the four inputs + every file in the declared code scope;
-read git metadata to establish scope; write `specs/<US-ID>.drift.<N>.md`;
-update exactly two spec fields (`status:`, `drift_report:`).
+read git history to establish scope; write `specs/<US-ID>.drift.<N>.md`.
+Poseidon validates this artifact and applies the spec state transition
+itself; do not edit the spec frontmatter.
 
-**Forbidden:** modify code; modify tests; modify spec body; propose fixes;
+**Forbidden:** modify code; modify tests; modify the spec; propose fixes;
 re-audit the spec; re-run the suite and certify "passes" as drift-free;
 read outside scope; reuse prior drift reports; certify with open blocking
 findings lacking overrides.
@@ -140,24 +143,26 @@ Still passing? Navigator approved on record? Populate §6. If any is
 `OBSERVATION_BLOCKED` or drifted, add a finding. If §6 was edited after
 Phase 3, treat as unobserved → OBSERVATION_DRIFT.
 
-### Step 7 — Verdict, report, metadata (cost: ~300 tokens)
+### Step 7 — Verdict and report (cost: ~300 tokens)
 
 Let `B` = blocking findings, `O` = findings with Navigator override,
 `A = B - O`.
 
-| Condition | Verdict | New spec status |
-|-----------|---------|-----------------|
-| `B = 0` | `no-drift` | `certified` |
-| `B > 0`, `A = 0` | `drifted-accepted` | `certified` |
-| `B > 0`, `A > 0` | `drifted` | unchanged |
-| OBSERVATION_BLOCKED, no override | `observation-blocked` | unchanged |
+| Condition | Verdict |
+|-----------|---------|
+| `B = 0` | `no-drift` |
+| `B > 0`, `A = 0` | `drifted-accepted` |
+| `B > 0`, `A > 0` | `drifted` |
+| OBSERVATION_BLOCKED, no override | `observation-blocked` |
 
-Write the report. Update exactly two fields: `status:` → `certified` on
-`no-drift`/`drifted-accepted`, unchanged otherwise; `drift_report:` →
-path. Do not touch anything else.
+Write the report with `effective_verdict` set to the computed verdict. Do
+not edit the spec file: Poseidon validates this artifact and applies the
+spec state transition itself; do not edit the spec frontmatter (`certified`
+on `no-drift`/`drifted-accepted`, unchanged otherwise). Do not touch
+anything else.
 
-Do not mark `certified` while `A > 0` or an observation is blocked without
-an override.
+Never report a certifiable verdict while `A > 0` or an observation is
+blocked without an override.
 
 ## Navigator overrides (formal mechanism)
 
@@ -195,8 +200,8 @@ for v0.1.0.
 | G6 | Every test appears in test traceability | yes |
 | G7 | Every finding has category, location, one-sentence body | yes |
 | G8 | Verdict computed mechanically from §7 and §8 counts | yes |
-| G9 | Spec metadata updated per verdict table | yes |
-| G10 | No file outside `specs/` and spec metadata modified | yes |
+| G9 | Report verdict computed per verdict table (Poseidon applies the spec transition) | yes |
+| G10 | Only the drift report is written; code, tests and spec are untouched | yes |
 | G11 | Report body ≤ 250 lines | yes |
 | G12 | No fix proposed, no code modified, no test modified | yes |
 
@@ -228,12 +233,12 @@ Code scope: `git-diff base=1a2b3c4 head=HEAD`.
 → Step 3 forward: all 3 ACs `match` → Step 4 backward: `billing/utils.py`
 has no anchor → B1 SPEC_DRIFT → Step 5: `test_idempotency` has no AC →
 B2 TEST_DRIFT → Step 6: 3 observations match → Step 7: `B=2`, `O=0` →
-verdict `drifted` → status unchanged → handoff "routes fixes".
+verdict `drifted` → Poseidon keeps the spec unchanged → handoff "routes fixes".
 
 **Navigator's options:** (a) route back to Phase 2 (delete `utils.py`,
 add idempotency AC via Phase 1a + new audit round, then rerun Phase 2);
 or (b) accept both as overrides in §8 → rerun skill 05 → `drifted-accepted`
-→ `certified`.
+→ Poseidon certifies the spec.
 
 ## Handoff messages
 
@@ -241,7 +246,7 @@ or (b) accept both as overrides in §8 → rerun skill 05 → `drifted-accepted`
 
 ```text
 ✅ Drift certified: specs/<US-ID>.drift.<N>.md (0 blocking).
-📁 Spec status: certified. Report: specs/<US-ID>.drift.<N>.md.
+📁 Report verdict: no-drift. Poseidon applies the spec transition to certified.
 🎉 Keel Nav flow complete for <US-ID>. The artifact is certified.
 ```
 
@@ -250,7 +255,7 @@ or (b) accept both as overrides in §8 → rerun skill 05 → `drifted-accepted`
 ```text
 ✅ Drift certified with overrides: specs/<US-ID>.drift.<N>.md
 (<B> blocking findings, <O> overridden).
-📁 Spec status: certified. Report: specs/<US-ID>.drift.<N>.md.
+📁 Report verdict: drifted-accepted. Poseidon applies the spec transition to certified.
 ⚠️ Overrides recorded in §8. Review at refactor time.
 🎉 Keel Nav flow complete for <US-ID>.
 ```
@@ -260,7 +265,7 @@ or (b) accept both as overrides in §8 → rerun skill 05 → `drifted-accepted`
 ```text
 🛑 Drift rejected: specs/<US-ID>.drift.<N>.md
 (<B> blocking findings, <O> overridden, <A> unaddressed).
-📁 Spec status: unchanged. Code and spec diverged.
+📁 Report verdict: drifted. The spec stays unchanged.
 ➡️ Next: Navigator routes fixes.
 
 SPEC_DRIFT (unjustified code) → delete code or add an AC.
@@ -276,7 +281,7 @@ After fixes: new drift round (N+1).
 ```text
 🛑 Drift blocked: specs/<US-ID>.drift.<N>.md
 Observation gate not passed (deferred/blocked).
-📁 Spec status: unchanged.
+📁 Report verdict: observation-blocked. The spec stays unchanged.
 ➡️ Next: Navigator either (a) runs Phase 3 observation to completion,
 or (b) adds a Navigator override accepting the observation gap and
 reruns Phase 4.

@@ -8,6 +8,27 @@ from pathlib import Path
 from poseidon.mcp_client import fetch_graph_context
 
 _FRONTMATTER_CONTRACTS = {
+    "spec": (
+        "status: draft\n"
+        "goldfish_audit: pending\n"
+        "drift_report: pending"
+    ),
+    "goldfish": (
+        "audit: goldfish\n"
+        "version: <non-empty string>\n"
+        "spec_id: <spec us_id>\n"
+        "spec_version_audited: <spec spec_version>\n"
+        "verdict: audited | rejected\n"
+        "effective_verdict: audited | rejected\n"
+        "findings_blocking: <non-negative int>\n"
+        "findings_warning: <non-negative int>\n"
+        "findings_info: <non-negative int>\n"
+        "audited_at: <YYYY-MM-DD>\n"
+        "audited_by: 02-egm-goldfish-audit\n"
+        "audit_round: <N>\n"
+        "Follow the report structure in "
+        ".meta-skills/02-egm-goldfish-audit.md."
+    ),
     "drift": "effective_verdict: <no-drift | drifted | drifted-accepted>",
 }
 
@@ -109,6 +130,18 @@ class PromptBuilder:
             if phase_kind == "tdd":
                 blocks.append(_TDD_SPEC_OWNERSHIP_BLOCK)
             else:
+                blocks.append(_SPEC_OWNERSHIP_BLOCK)
+        else:
+            contract = _FRONTMATTER_CONTRACTS.get(phase_kind or "")
+            if contract is not None:
+                blocks.append(
+                    "--- POSEIDON FRONTMATTER CONTRACT ---\n"
+                    "Your response must begin with YAML frontmatter "
+                    "containing at least:\n"
+                    f"{contract}\n"
+                    "Use exactly these field names; Poseidon validates them."
+                )
+            if phase_kind in {"goldfish", "odd", "drift"}:
                 blocks.append(_SPEC_OWNERSHIP_BLOCK)
         if graph_context:
             blocks.append(

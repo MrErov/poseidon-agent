@@ -15,6 +15,16 @@ class GateError(PoseidonError):
     """La compuerta de validación impide ejecutar una fase TDD."""
 
 
+class ScopeViolationError(PoseidonError):
+    """El scope gate en modo enforce detectó escrituras fuera de alcance."""
+
+
+class TestEvidenceError(PoseidonError):
+    """La evidencia TDD no pudo verificarse en modo enforce."""
+
+    __test__ = False
+
+
 class PolicyViolationError(PoseidonError):
     """Una política en modo enforce bloqueó o reprobó un run."""
 

@@ -7,7 +7,7 @@ Artifact helpers validate, locate, and read executor-owned artifacts (audit, dri
 - `artifact_prefix(name)` — Extract prefix shared by artifact rounds (e.g., `spec.audit.`)
 - `round_for_path(path)` — Extract round number from artifact filename
 - `find_artifact_candidates(expected)` — Find sibling artifacts of same kind, newest round first
-- `validate_artifact_content(path, content, phase_kind)` — Validates frontmatter; returns metadata (audit_round, findings)
+- `validate_artifact_content(path, content, phase_kind)` — Strict validation for owned artifacts: delegates `spec`/`goldfish`/`drift`/`tdd` to `artifact_contract.validate_artifact` (converting `ArtifactValidationError` to path-specific `DelegationError`), keeps frontmatter requirement for `odd`, returns metadata (audit_round, findings)
 - `was_written_since(path, since)` — Mtime check with 2-second tolerance
 - `read_owned_artifact(expected, phase_kind, modified_since)` — Reads trusted artifact written by current run; falls back to candidates
 - Artifact naming: `<stem>.spec.md`, `<stem>.audit.<round>.md`, `<stem>.drift.<round>.md`; specs have no round suffix
@@ -26,7 +26,7 @@ Artifact helpers validate, locate, and read executor-owned artifacts (audit, dri
 - `auto_export_if_enabled(config, phase)` — Best-effort export after a phase
 
 ## Dependencies
-- Internal: shared_kernel (types._split_frontmatter), exceptions (DelegationError)
+- Internal: artifact_contract (validate_artifact), shared_kernel (types._split_frontmatter), exceptions (ArtifactValidationError, DelegationError)
 - External: pyyaml, re, pathlib
 
 ## Persistence / State
@@ -42,14 +42,16 @@ Artifact helpers validate, locate, and read executor-owned artifacts (audit, dri
 - Run: Via `poseidon run` phases that produce artifacts (1a, 1b, 3, 4)
 
 ## Gotchas / Observed tech debt
-- Frontmatter validation requires `effective_verdict` (or `verdict`) for goldfish/drift phases
-- Goldfish artifacts must have matching `audit_round` in frontmatter
+- Frontmatter base contracts for spec/goldfish/drift/tdd are inherited from `artifact_contract.validate_artifact`; odd still requires parseable frontmatter
+- Goldfish artifacts must have matching `audit_round` in frontmatter; the full Goldfish semantic contract runs in `validate_phase_artifact`/`PhaseRunner`, not in `validate_artifact_content`
 - `_MTIME_TOLERANCE_SECONDS = 2.0` for clock skew; may adopt stale files on slow filesystems
+- US-030 TDD evidence (kind `tdd-evidence`) is stored at `specs/<name>.tdd.<N>.evidence.json` and linked from the US-012 manifest via nullable `tdd_evidence_path` / `tdd_evidence_hash` fields
 - `find_artifact_candidates` sorts by round number then mtime; assumes naming convention `<prefix><round>.md` for audits/drifts, not specs
 - Drift frontmatter includes `audit_path` (repo-relative path to the audit it reviews, e.g., `specs/US-001-observability.audit.38.md`)
-- Only validates frontmatter structure; no semantic validation of findings content
+- Delegator-facing helper keeps skipping invalid sibling candidates through `DelegationError`
+- Only validates contract/frontmatter structure; no semantic validation of findings content
 - Workspace diagnostics use POSIX paths, 1-based line numbers, and stderr; `check` is read-only and never traverses `## Relations` links
 - Workspace export covers exactly five source globs; files outside them stay in the repository and are never mirrored
 
 ## Last updated
-2026-12-06 (skill 0.1.0)
+2026-12-20 (skill 0.1.0)

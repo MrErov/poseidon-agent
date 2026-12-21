@@ -28,8 +28,14 @@ _REQUIRED_CONTEXT = (
     ("policy_version", str),
 )
 
-_OPTIONAL_PATHS = ("spec_path", "config_path", "artifact_path")
-_OPTIONAL_HASHES = ("spec_input_hash", "spec_hash", "config_hash", "artifact_hash")
+_OPTIONAL_PATHS = ("spec_path", "config_path", "artifact_path", "tdd_evidence_path")
+_OPTIONAL_HASHES = (
+    "spec_input_hash",
+    "spec_hash",
+    "config_hash",
+    "artifact_hash",
+    "tdd_evidence_hash",
+)
 _OVERRIDE_KEYS = (
     "decision",
     "actor",
@@ -216,6 +222,8 @@ def build_run_manifest(
     events_hash: str,
     created_at: str | None = None,
     human_override: dict[str, Any] | None = None,
+    tdd_evidence_path: str | None = None,
+    tdd_evidence_hash: str | None = None,
 ) -> dict[str, Any]:
     """Build a pure schema-v1 manifest from explicit, already-hashed inputs."""
     _require_context(run_context)
@@ -236,6 +244,8 @@ def build_run_manifest(
         ("config_hash", config_hash),
         ("artifact_path", artifact_path),
         ("artifact_hash", artifact_hash),
+        ("tdd_evidence_path", tdd_evidence_path),
+        ("tdd_evidence_hash", tdd_evidence_hash),
     ):
         _optional(value, name, str)
     if type(event_count) is not int or event_count < 0:
@@ -271,6 +281,8 @@ def build_run_manifest(
         "events_hash": events_hash,
         "created_at": created_at,
         "human_override": human_override,
+        "tdd_evidence_path": tdd_evidence_path,
+        "tdd_evidence_hash": tdd_evidence_hash,
     }
 
 
@@ -359,8 +371,11 @@ def _structural_problem(manifest: Any) -> str | None:
             return f"missing or invalid field: {field}"
     if not isinstance(manifest.get("created_at"), str):
         return "missing or invalid field: created_at"
-    for name in ("spec", "config", "artifact"):
-        if manifest.get(f"{name}_path") is None and manifest.get(f"{name}_hash") is not None:
+    for name in ("spec", "config", "artifact", "tdd_evidence"):
+        if (
+            manifest.get(f"{name}_path") is None
+            and manifest.get(f"{name}_hash") is not None
+        ):
             return f"{name} hash without path"
     return None
 
@@ -387,9 +402,9 @@ def verify_run_manifest(
 
         problems: list[str] = []
         base = Path(root)
-        for name in ("spec", "config", "artifact"):
-            path = manifest[f"{name}_path"]
-            expected = manifest[f"{name}_hash"]
+        for name in ("spec", "config", "artifact", "tdd_evidence"):
+            path = manifest.get(f"{name}_path")
+            expected = manifest.get(f"{name}_hash")
             if path is None:
                 continue
             file_path = base / path
@@ -428,7 +443,7 @@ def historical_changes(
             return []
         base = Path(root)
         changed: list[str] = []
-        for name in ("spec", "config", "artifact"):
+        for name in ("spec", "config", "artifact", "tdd_evidence"):
             path = manifest.get(f"{name}_path")
             expected = manifest.get(f"{name}_hash")
             if not isinstance(path, str):

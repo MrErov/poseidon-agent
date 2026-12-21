@@ -13,13 +13,15 @@ inputs:
 outputs:
   - test files at the paths declared by the spec's Section 4 (or derived)
   - production code at the paths declared by the spec's Section 3
-  - side-effect: "spec metadata updated (status: implemented, drift_report: pending)"
+  - "TDD response frontmatter (Poseidon validates it and applies the spec state transition)"
 estimated_tokens: 2000-6000
 requires: [01-sdd-spec-writer, 02-egm-goldfish-audit]
 blocks: [04-odd-vertical-slice, 05-drift-control]
 ---
 
 # Meta-Skill 03 — TDD Cycle (Strict Red-Green-Refactor)
+
+> **State ownership:** Poseidon validates this artifact and applies the spec state transition itself; do not edit the spec frontmatter.
 
 ## Objective
 
@@ -44,7 +46,7 @@ Do **not** use when:
 
 - Spec `status: draft` → invoke `02-egm-goldfish-audit` first.
 - Spec `status: implemented` → this phase is already done.
-- No `goldfish_audit` path in spec metadata → audit not run → refuse.
+- No `goldfish_audit` path in the spec frontmatter → audit not run → refuse.
 - The Navigator wants to "prototype" or "sketch" → refuse politely, route
   through `01-sdd-spec-writer` + `02-egm-goldfish-audit`.
 
@@ -61,9 +63,9 @@ You are the **TDD Practitioner**. You are allowed to:
   of the spec.
 - Install the minimum test framework / mock library the spec's tests need
   (declare it explicitly; do not add unrelated tooling).
-- Update exactly three metadata fields in the spec: `status:`,
-  `spec_version:` (only if a spec revision happened — it should not),
-  `drift_report:` (set to `pending`).
+- Emit the TDD evidence in response frontmatter as Poseidon requires it.
+  Poseidon validates this artifact and applies the spec state transition
+  itself; do not edit the spec frontmatter.
 
 You are **forbidden** to:
 
@@ -84,7 +86,7 @@ You are **forbidden** to:
 
 ### Step 1 — Load & gate (cost: ~200 tokens)
 
-1. Read `spec_path`. Locate Section 8 metadata.
+1. Read `spec_path`. Locate its frontmatter fields (`status`, `goldfish_audit`).
 2. Read `audit_path`. Locate the verdict.
 3. Verify all three:
 
@@ -233,7 +235,7 @@ All tests still GREEN: yes.
 - "One more abstraction would help future stories" → that is
   over-engineering. Refuse.
 
-### Step 6 — Final verification & metadata (cost: ~300 tokens)
+### Step 6 — Final verification & evidence (cost: ~300 tokens)
 
 1. Run the full test suite one last time. Confirm all N tests GREEN.
 2. Confirm:
@@ -242,12 +244,10 @@ All tests still GREEN: yes.
    - No code line exists that no test exercises (manual pass: for each
      code line added, cite the test).
    - No dependency was added beyond the test framework / mock library.
-3. Update the spec's Section 8 metadata:
-   - `status: implemented`
-   - `spec_version: <unchanged unless a spec revision happened>` (it should
-     not have — if it did, escalate)
-   - `drift_report: pending`
-4. Do not touch any other field of the spec.
+3. Emit the TDD evidence in response frontmatter. Do not edit the spec
+   file or its frontmatter: Poseidon validates this artifact and applies
+   the spec state transition itself. The spec's `spec_version` stays
+   unchanged unless a spec revision happened; if it did, escalate.
 
 ## Quality gates (self-check before closing)
 
@@ -261,8 +261,8 @@ All tests still GREEN: yes.
 | G6 | Every code line is covered by a test (manual or coverage report) | yes |
 | G7 | No test was deleted, weakened, or skipped | yes |
 | G8 | No dependency added beyond test framework / mock library | yes |
-| G9 | Spec metadata updated correctly (`status: implemented`) | yes |
-| G10 | Nothing outside test files, production files, and spec metadata changed | yes |
+| G9 | Response frontmatter reports all tests GREEN and matching evidence (Poseidon applies the spec transition) | yes |
+| G10 | Nothing outside test files, production files, and the response changed | yes |
 
 **If any blocking gate fails**, do not emit the handoff. Fix in place or
 escalate to the Navigator with the failing gate and one proposed fix.
@@ -275,7 +275,7 @@ escalate to the Navigator with the failing gate and one proposed fix.
 - ❌ Deleting a test because it's "hard to fix".
 - ❌ Weakening an assertion to make it pass.
 - ❌ Adding tests not in Section 4 without escalating a spec change.
-- ❌ Marking `status: implemented` while any test is RED.
+- ❌ Declaring TDD complete while any test is RED.
 - ❌ Refactoring code outside the current spec.
 - ❌ Adding frameworks, ORM helpers, or utilities beyond the test framework.
 - ❌ Committing. The Navigator commits.
@@ -315,10 +315,8 @@ escalate to the Navigator with the failing gate and one proposed fix.
    - T-3: adds `emit_charge_failed` to `billing/events.py`. T-3 GREEN.
    - T-4: implements idempotency key. T-4 GREEN.
 5. **Step 5:** no duplication, no dead branches. Refactor skipped.
-6. **Step 6:** final suite: 4/4 GREEN. Metadata updated:
-   - `status: implemented`
-   - `spec_version: 0.1.0` (unchanged)
-   - `drift_report: pending`
+6. **Step 6:** final suite: 4/4 GREEN. TDD response frontmatter emitted;
+   Poseidon validates it and applies the spec transition to `implemented`.
 7. Emits handoff.
 
 ## Handoff messages
@@ -329,7 +327,7 @@ escalate to the Navigator with the failing gate and one proposed fix.
 ✅ Phase 2 complete: specs/<US-ID>.spec.md implemented.
 Tests: <N>/<N> GREEN.
 Files created: <list>. Files modified: <list>.
-📁 Spec metadata: status=implemented, drift_report=pending.
+📁 TDD evidence: all tests GREEN. Poseidon applies the spec transition.
 ➡️ Next: 04-odd-vertical-slice. Requires the implemented spec + its
 context doc. Replaces mocks with real infra; verifies observable behavior.
 ```

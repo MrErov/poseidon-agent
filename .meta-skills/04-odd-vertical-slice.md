@@ -14,13 +14,15 @@ inputs:
 outputs:
   - infrastructure/wiring code (DB migrations, API routes, UI components)
   - end-to-end tests derived from Section 6
-  - side-effect: "spec metadata updated (status: observed on Navigator approval)"
+  - observation report (skip/deferred notes live here; Poseidon validates it and applies the spec state transition)
 estimated_tokens: 4000-10000
 requires: [03-tdd-cycle]
 blocks: [05-drift-control]
 ---
 
 # Meta-Skill 04 — ODD Vertical Slice (Observation-Driven Development)
+
+> **State ownership:** Poseidon validates this artifact and applies the spec state transition itself; do not edit the spec frontmatter.
 
 ## Objective
 
@@ -76,7 +78,9 @@ Do **not** use when:
 - Spec `status` is not `implemented` → finish Phase 2 first.
 - Section 6 is empty → the spec is a "horizontal layer" (library internals,
   schema change, refactor) and does not need a vertical slice. Skip Phase 3
-  and go straight to Phase 4. **Document this skip in the spec metadata.**
+  and go straight to Phase 4. **Record the skip in the observation report**
+  (`specs/<US-ID>.observation.md` or the phase response when no artifact is
+  saved).
 - The Navigator cannot observe (headless CI, no runtime) → **stop**. ODD
   requires observation. If you cannot observe, this spec is not a slice,
   it is a library increment. Convert it to a spec without Section 6 and
@@ -94,9 +98,9 @@ You are the **Slice Builder**. You are allowed to:
 - Write end-to-end tests derived from Section 6.
 - Install the minimum e2e testing tool (Playwright, SuperTest, RTL, etc.) —
   declare it explicitly.
-- Update exactly three metadata fields in the spec: `status:`,
-  `observed_at:` (new field, added on Navigator approval), `drift_report:`
-  (stays `pending`).
+- Record the observation outcome (approved, failed, skipped, or deferred) in
+  the observation report. Poseidon validates this artifact and applies the
+  spec state transition itself; do not edit the spec frontmatter.
 
 You are **forbidden** to:
 
@@ -108,7 +112,6 @@ You are **forbidden** to:
 - Add UI polish, extra screens, extra endpoints, extra fields.
 - Add logging, metrics, or observability beyond what the e2e tests assert.
 - "Refactor while you're here" — refactors are Phase 2 scope, not Phase 3.
-- Mark `status: observed` yourself. Only the Navigator does that.
 - Skip the observation gate because "the tests pass".
 - Commit anything.
 
@@ -116,7 +119,7 @@ You are **forbidden** to:
 
 ### Step 1 — Load & gate (cost: ~300 tokens)
 
-1. Read `spec_path`. Locate Section 8 metadata.
+1. Read `spec_path`. Locate its frontmatter fields.
 2. Verify:
 
 | Check | Required | If fails |
@@ -292,24 +295,20 @@ This step is **blocking on the Navigator**, not on the agent.
    - `failed: ...` → escalate. Do not silently fix; the failure may be a
      spec issue, a Phase 2 defect, or a Phase 3 wiring issue. Let the
      Navigator decide which.
-   - `cannot observe: ...` → stop. Document in the spec metadata that
-     observation was deferred. The slice can go to Phase 4, but the
-     `observed_at` field stays unset and Phase 4's report will flag it.
+   - `cannot observe: ...` → stop. Record the deferred observation in the
+     observation report. The slice can go to Phase 4, but Phase 4's report
+     will flag the missing observation.
 
 **The agent does not proceed to Phase 4 on its own.** Even after Navigator
 approval. Phase 4 is dispatched by the Navigator.
 
-### Step 7 — Metadata update (cost: ~100 tokens)
+### Step 7 — Record observation outcome (cost: ~100 tokens)
 
-On Navigator approval, update exactly:
-
-1. `spec.status: observed`
-2. `spec.observed_at: <YYYY-MM-DD>` (new field, added if missing)
-3. `spec.drift_report: pending` (unchanged)
-
-Do not touch anything else.
-
-Emit the handoff (below) and stop.
+1. Record in the observation report that the Navigator approved the slice
+   on <YYYY-MM-DD>.
+2. Do not edit the spec file. Poseidon validates this artifact and applies
+   the spec state transition itself; do not edit the spec frontmatter.
+3. Emit the handoff (below) and stop.
 
 ## Quality gates (self-check before closing)
 
@@ -324,7 +323,7 @@ Emit the handoff (below) and stop.
 | G7 | No Phase 2 test or production file modified | yes |
 | G8 | No new dependency beyond the e2e tool | yes |
 | G9 | Observation checklist emitted and Navigator replied `approved` | yes |
-| G10 | Metadata updated correctly (`status: observed`, `observed_at`) | yes |
+| G10 | Observation outcome recorded in the observation report (Poseidon applies the spec transition) | yes |
 
 **If any blocking gate fails**, do not emit the handoff. Fix in place or
 escalate to the Navigator.
@@ -391,8 +390,8 @@ escalate to the Navigator.
 
    Navigator runs the commands, observes behavior matching all 3 checks,
    replies `approved`.
-7. **Step 7:** metadata updated (`status: observed`, `observed_at: ...`).
-   Handoff emitted.
+7. **Step 7:** observation report records Navigator approval; Poseidon
+   applies the spec transition. Handoff emitted.
 
 ## Handoff messages
 
@@ -404,7 +403,7 @@ E2E tests: <N>/<N> GREEN.
 Phase 2 tests: <M>/<M> GREEN (no regression).
 Files created: <list>. Files modified: <list>.
 🧭 Observation: Navigator approved on <date>.
-📁 Spec metadata: status=observed, observed_at=<date>, drift_report=pending.
+📁 Observation report: approved (<date>). Poseidon applies the spec transition.
 ➡️ Next: 05-drift-control. Compares spec vs. code for non-drift.
 ```
 
@@ -425,7 +424,7 @@ E2E tests: <N>/<N> GREEN.
 Reason: <no runnable environment / Navigator unavailable>.
 This slice can proceed to Phase 4 but will be flagged as
 "observation-deferred" in the drift report. Navigator may re-observe
-later and update observed_at.
+later and record the approval in the observation report.
 ```
 
 ## Notes on CI / headless environments
@@ -435,13 +434,13 @@ async work, headless), the slice can be:
 
 1. **Observation-deferred:** the e2e tests pass, but no human has observed
    the running system. Phase 4 proceeds and flags this. The Navigator can
-   re-observe later and update `observed_at`.
+   re-observe later and record the approval in the observation report.
 2. **Observation-blocked:** no runnable environment exists (e.g., a spec
    that requires cloud infra the repo does not have). The slice cannot
    proceed to Phase 4. This is a spec/scope problem, not a Phase 3 bug.
 
-The skill documents the choice in the spec's Section 8 metadata. It does
-not pretend observation happened.
+The skill records the choice in the observation report. It does not pretend
+observation happened.
 
 ## Design notes (for contributors)
 
@@ -463,12 +462,13 @@ not pretend observation happened.
   a phase in disguise. The 1–5 heuristic (with escalation for thicker)
   keeps slices honest.
 - **Why does the agent not proceed to Phase 4 after approval?** Because
-  `AGENTS.md` §6 makes phase transitions Navigator-only. Skill 04 sets
-  `status: observed`, emits the handoff, and stops. The Navigator
-  dispatches Phase 4.
+  `AGENTS.md` §6 makes phase transitions Navigator-only. Skill 04 records
+  the approved observation, lets Poseidon apply the spec transition, emits
+  the handoff, and stops. The Navigator dispatches Phase 4.
 - **Why can Phase 3 be skipped for backend-only specs?** Because a library
   function has no runtime to observe. That is legitimate. The skill
-  documents the skip in metadata; it does not force a fake observation.
+  records the skip in the observation report; it does not force a fake
+  observation.
 
 ## Gaps I am not closing in this skill (documented debt)
 

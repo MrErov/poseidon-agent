@@ -12,6 +12,8 @@ created_at: <YYYY-MM-DD>
 status: draft
 goldfish_audit: pending
 drift_report: pending
+write_scope: []
+test_command: ""
 ---
 
 # SPEC: `<US-ID>` — <short User Story title>

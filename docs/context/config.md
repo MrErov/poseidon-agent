@@ -12,6 +12,8 @@ ConfigManager loads, validates, and resolves role/executor/model configuration f
 - Create default configuration via `create_default_config()`
 - Atomically save config via `save_config()`
 - **US-003/US-011 (certified): policies validation** — `_validate_policies()` checks the optional `policies` list: each rule must be a mapping with `id`, `when`, `action` and optional `stage`; `id`/`when` must be non-empty strings; `action` must be `allow` or `deny`; `stage`, when present, must be `preflight` or `terminal`; ids must be unique. Top-level `null`/non-list raises with the `policies` key; per-rule violations name the offending index and key. US-011 also validates optional top-level `policy_mode`: exact `observe` (default when absent) or `enforce`; any other value (including `null`) raises `ConfigValidationError` naming `policy_mode`.
+- **US-029: scope gate config** — optional top-level `scope_gate` (`off` default when absent, `observe` or `enforce`; invalid value/type raises `ConfigValidationError` naming `scope_gate`) and `scope_gate_ignore` (absent -> `[]`; list of validated relative POSIX glob patterns; invalid type/pattern raises `ConfigValidationError` naming `scope_gate_ignore`). Both keys are accepted in `_TOP_LEVEL_KEYS`.
+- **US-030: evidence mode config** — optional top-level `evidence_mode` (`off` default when absent, `warn` or `enforce`; invalid value/type raises `ConfigValidationError` naming `evidence_mode`). Accepted in `_TOP_LEVEL_KEYS` and not emitted by `create_default_config()` so existing configs stay unchanged.
 
 ## Public interface
 - `ConfigManager(config_path)` — Constructor; defaults to `get_working_dir() / "config.yaml"`

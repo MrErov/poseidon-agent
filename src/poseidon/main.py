@@ -859,6 +859,27 @@ def run_phase(
             help="Reason recorded for a Goldfish audit-limit override.",
         ),
     ] = None,
+    scope_gate: Annotated[
+        str | None,
+        typer.Option(
+            "--scope-gate",
+            help="Opt-in write scope gate: off, observe, or enforce.",
+        ),
+    ] = None,
+    test_command: Annotated[
+        str | None,
+        typer.Option(
+            "--test-command",
+            help="Command run to verify TDD evidence; overrides spec test_command.",
+        ),
+    ] = None,
+    allow_unverified_tdd: Annotated[
+        bool,
+        typer.Option(
+            "--allow-unverified-tdd",
+            help="Allow unverified TDD evidence with --approved-by NAME.",
+        ),
+    ] = False,
 ) -> None:
     """Execute a phase through LiteLLM or a local CLI."""
     # Imported here so unrelated commands do not pay litellm's startup cost.
@@ -917,6 +938,9 @@ def run_phase(
                     force=force,
                     approved_by=approved_by,
                     override_reason=override_reason,
+                    scope_gate=scope_gate,
+                    test_command=test_command,
+                    allow_unverified_tdd=allow_unverified_tdd,
                 )
                 return
             else:
@@ -935,6 +959,9 @@ def run_phase(
             force=force,
             approved_by=approved_by,
             override_reason=override_reason,
+            scope_gate=scope_gate,
+            test_command=test_command,
+            allow_unverified_tdd=allow_unverified_tdd,
         )
     except GateError as exc:
         error_console.print(str(exc), style="bold red", markup=False)

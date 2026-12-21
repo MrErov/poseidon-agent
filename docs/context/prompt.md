@@ -4,7 +4,8 @@
 PromptBuilder constructs the message list (hot memory) for a phase run from cold memory, specification, context, graph context, artifact ownership instructions, and optional resumed history.
 
 ## Responsibilities
-- Build message list with system prompt (cold memory) and user prompt (intro + context + artifact ownership + graph context + specification)
+- Build message list with system prompt (cold memory) and user prompt (intro + context + artifact ownership/frontmatter contract + graph context + specification)
+- Declare exact frontmatter contracts for `spec`, `goldfish` and `drift` and emit them inside the ARTIFACT OWNERSHIP block (`artifact_path`) or as a `--- POSEIDON FRONTMATTER CONTRACT ---` block for API responses (`artifact_path=None`); API prompts for `goldfish`/`odd`/`drift` also carry the shared spec-ownership block
 - Format messages for CLI stdin delivery (`format_for_cli`)
 - Fetch Graphify MCP context for `spec`/`goldfish` phases when `GRAPHIFY_MCP_URL` and `GRAPHIFY_MCP_TOKEN` are set
 - Support API session resume by prepending prior message history (excluding system message)
@@ -29,10 +30,10 @@ PromptBuilder constructs the message list (hot memory) for a phase run from cold
 - Run: Via `poseidon run` (delegated by PhaseRunner)
 
 ## Gotchas / Observed tech debt
-- Artifact ownership instructions hardcoded per `phase_kind` (only `drift` has frontmatter contract)
-- `preserve_spec_state` adds "do not change status/goldfish_audit/drift_report" instruction for TDD phase
+- `_FRONTMATTER_CONTRACTS` holds exact frontmatter lines for `spec` (status draft, goldfish_audit/drift_report pending), `goldfish` (full report frontmatter plus `.meta-skills/02-egm-goldfish-audit.md` structure reference) and `drift` (`effective_verdict`); contract blocks precede graph/spec blocks
+- `preserve_spec_state` emits the TDD ownership+frontmatter block for `tdd` (unchanged); API prompts (`artifact_path=None`) for `goldfish`/`odd`/`drift` append the shared `Do not change 'status'...` ownership lines, while `spec` emits only its contract block
 - Graphify MCP integration is opt-in (URL + token required): Streamable HTTP JSON-RPC 2.0 `initialize` -> `notifications/initialized` -> `tools/call query_graph`, 10 s per-request timeout, JSON/SSE parsing, tolerant failure returns empty without logging; no retries or session reconnection
 - Resumed messages filtering removes system role to avoid duplication; assumes first message is system
 
 ## Last updated
-2026-12-17 (skill 0.1.0)
+2026-12-20 (skill 0.1.0)

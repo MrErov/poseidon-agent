@@ -19,6 +19,7 @@ from poseidon.model_router import (
     PHASE_ALIASES,
     ModelRouting,
 )
+from poseidon.scope_gate import is_valid_scope_pattern
 from poseidon.utils import get_working_dir
 
 
@@ -51,6 +52,9 @@ class ConfigManager:
         "workspace",
         "policies",
         "policy_mode",
+        "scope_gate",
+        "scope_gate_ignore",
+        "evidence_mode",
     }
     _ROLE_KEYS = {"executor", "model", "runtime", "agent", "name_prefix", "herdr"}
     _HERDR_DEFAULTS = {
@@ -479,6 +483,44 @@ class ConfigManager:
             if unknown_ws:
                 raise ConfigValidationError(
                     f"workspace unknown keys: {sorted(unknown_ws)}"
+                )
+
+        if "scope_gate" in data:
+            scope_gate = data["scope_gate"]
+            if not isinstance(scope_gate, str) or scope_gate not in (
+                "off",
+                "observe",
+                "enforce",
+            ):
+                raise ConfigValidationError(
+                    "'scope_gate' must be 'off', 'observe' or 'enforce', "
+                    f"got: {scope_gate!r}"
+                )
+        if "scope_gate_ignore" in data:
+            scope_gate_ignore = data["scope_gate_ignore"]
+            if not isinstance(scope_gate_ignore, list):
+                raise ConfigValidationError(
+                    "'scope_gate_ignore' must be a list of relative POSIX glob "
+                    f"patterns, got: {scope_gate_ignore!r}"
+                )
+            for pattern in scope_gate_ignore:
+                if not is_valid_scope_pattern(pattern):
+                    raise ConfigValidationError(
+                        "'scope_gate_ignore' must contain only relative POSIX "
+                        "glob patterns without empty, '.' or '..' segments; "
+                        f"invalid: {pattern!r}"
+                    )
+
+        if "evidence_mode" in data:
+            evidence_mode = data["evidence_mode"]
+            if not isinstance(evidence_mode, str) or evidence_mode not in (
+                "off",
+                "warn",
+                "enforce",
+            ):
+                raise ConfigValidationError(
+                    "'evidence_mode' must be 'off', 'warn' or 'enforce', "
+                    f"got: {evidence_mode!r}"
                 )
 
         if "policy_mode" in data and data["policy_mode"] not in ("observe", "enforce"):

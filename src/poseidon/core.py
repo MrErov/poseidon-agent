@@ -17,7 +17,7 @@ from rich.console import Console
 from rich.markdown import Markdown
 
 from poseidon._litellm import litellm  # noqa: F401 - re-exported for tests
-from poseidon.artifact_contract import validate_api_artifact
+from poseidon.artifact_contract import validate_phase_artifact
 from poseidon.artifacts import round_for_path
 from poseidon.config_manager import ConfigManager
 from poseidon.delegator import LocalCLIDelegator
@@ -37,19 +37,35 @@ from poseidon.exceptions import (
     InputValidationError,
     PolicyViolationError,
     PoseidonError,  # noqa: F401 - re-exported for backward compatibility
+    ScopeViolationError,
+    TestEvidenceError,
 )
 from poseidon.execution_engine import ExecutionEngine
-from poseidon.goldfish_contract import (
-    validate_goldfish_report,
-    validate_spec_for_goldfish,
-)
+from poseidon.goldfish_contract import validate_spec_for_goldfish
 from poseidon.herdr_delegator import HerdrDelegator
 from poseidon.hygiene import apply_moves, plan_retention
 from poseidon.metrics import build_run_metrics, export_otlp_metrics
 from poseidon.model_router import DEFAULT_MODEL_ROUTING, ModelRouter, ModelRouting
 from poseidon.notifications import notify_run_end
 from poseidon.prompt_builder import PromptBuilder
+from poseidon.scope_gate import (
+    builtin_scope,
+    evaluate_scope,
+    parse_write_scope,
+    snapshot_workspace,
+    write_scope_report,
+)
 from poseidon.spec_state_machine import SpecStateMachine
+from poseidon.tdd_evidence import (
+    DEFAULT_OVERRIDE_REASON,
+    evidence_path_for_artifact,
+    extract_test_paths,
+    parse_test_command,
+    run_test_command,
+    utc_timestamp,
+    validate_test_paths,
+    write_tdd_evidence,
+)
 from poseidon.types import (
     _ALLOWED_GATE_STATUSES,
     _LOCAL_EXECUTORS,
@@ -166,6 +182,9 @@ class PhaseRunner:
         force: bool = False,
         approved_by: str | None = None,
         override_reason: str | None = None,
+        scope_gate: str | None = None,
+        test_command: str | None = None,
+        allow_unverified_tdd: bool = False,
     ) -> str:
         """Validate and run a phase with run correlation and an OTLP flush."""
         executor = executor.strip().lower()
@@ -191,6 +210,7 @@ class PhaseRunner:
         self._last_message_count = 0
         self._last_response_length = 0
         self._last_artifact_path: Path | None = None
+        self._tdd_evidence_path: Path | None = None
         self._human_override_reason: str | None = None
         self._human_override: dict[str, Any] | None = None
         spec_input_hash = self._spec_input_hash(phase, spec_path, working_dir)
@@ -206,6 +226,9 @@ class PhaseRunner:
         policy_config: dict[str, Any] | None = None
         preflight_blocked = False
         policy_violation: PolicyViolationError | None = None
+        scope_gate_mode = "off"
+        scope_gate_ignore: tuple[str, ...] = ()
+        evidence_mode = "off"
         try:
             try:
                 policy_config = ConfigManager().load()
@@ -218,6 +241,14 @@ class PhaseRunner:
                     error_type=type(exc).__name__,
                     phase=phase,
                 )
+
+            scope_gate_mode, scope_gate_ignore = self._resolve_scope_gate(
+                scope_gate,
+                policy_config if isinstance(policy_config, dict) else None,
+            )
+            evidence_mode = self._resolve_evidence_mode(
+                policy_config if isinstance(policy_config, dict) else None
+            )
 
             if policy_config is not None and self._has_policy_stage(
                 policy_config, "preflight"
@@ -259,6 +290,12 @@ class PhaseRunner:
                 approved_by,
                 override_reason,
                 spec_input_hash,
+                scope_gate_mode=scope_gate_mode,
+                scope_gate_ignore=scope_gate_ignore,
+                evidence_mode=evidence_mode,
+                test_command=test_command,
+                allow_unverified_tdd=allow_unverified_tdd,
+                run_id=str(run_context["run_id"]),
             )
             outcome["status"] = "success"
             return result
@@ -330,6 +367,39 @@ class PhaseRunner:
                         pass
             if policy_violation is not None:
                 raise policy_violation
+
+    @staticmethod
+    def _resolve_scope_gate(
+        override: str | None, config: dict[str, Any] | None
+    ) -> tuple[str, tuple[str, ...]]:
+        modes = {"off", "observe", "enforce"}
+        if override is not None:
+            if not isinstance(override, str) or override not in modes:
+                raise InputValidationError(
+                    f"invalid scope_gate: {override!r}; "
+                    "expected off, observe or enforce"
+                )
+            mode = override
+        else:
+            configured = (config or {}).get("scope_gate", "off")
+            mode = configured if isinstance(configured, str) and configured in modes else "off"
+        raw_ignored = (config or {}).get("scope_gate_ignore", [])
+        ignored = (
+            tuple(pattern for pattern in raw_ignored if isinstance(pattern, str))
+            if isinstance(raw_ignored, list)
+            else ()
+        )
+        return mode, ignored
+
+    @staticmethod
+    def _resolve_evidence_mode(config: dict[str, Any] | None) -> str:
+        configured = (config or {}).get("evidence_mode", "off")
+        return (
+            configured
+            if isinstance(configured, str)
+            and configured in {"off", "warn", "enforce"}
+            else "off"
+        )
 
     @staticmethod
     def _has_policy_stage(config: dict[str, Any], stage: str) -> bool:
@@ -489,6 +559,12 @@ class PhaseRunner:
                 if artifact_abs is not None
                 else None
             )
+            evidence_abs = self._tdd_evidence_path
+            evidence_manifest_path = (
+                self._relative_posix(evidence_abs, working_dir)
+                if evidence_abs is not None
+                else None
+            )
             event_count, events_hash = event_chain_snapshot()
             manifest = build_run_manifest(
                 phase=phase,
@@ -506,6 +582,10 @@ class PhaseRunner:
                 event_count=event_count,
                 events_hash=events_hash,
                 human_override=self._human_override,
+                tdd_evidence_path=evidence_manifest_path,
+                tdd_evidence_hash=(
+                    hash_file(evidence_abs) if evidence_abs is not None else None
+                ),
             )
             write_run_manifest(
                 manifest, evidence_dir=working_dir / ".poseidon" / "evidence"
@@ -532,6 +612,13 @@ class PhaseRunner:
         approved_by: str | None = None,
         override_reason: str | None = None,
         spec_input_hash: str | None = None,
+        *,
+        scope_gate_mode: str = "off",
+        scope_gate_ignore: tuple[str, ...] = (),
+        evidence_mode: str = "off",
+        test_command: str | None = None,
+        allow_unverified_tdd: bool = False,
+        run_id: str | None = None,
     ) -> str:
         """Execute a phase after validation and run-context setup."""
         log_event(
@@ -593,6 +680,61 @@ class PhaseRunner:
 
         if phase_kind == "goldfish":
             self.console.print("Isolating memory for Goldfish", style="bold yellow")
+
+        evidence_mode = (
+            evidence_mode
+            if evidence_mode in {"off", "warn", "enforce"}
+            else "off"
+        )
+        tdd_test_command: str | None = None
+        evidence_override: dict[str, str] | None = None
+        tdd_evidence_artifact_path: Path | None = None
+        if phase_kind == "tdd" and evidence_mode != "off":
+            tdd_test_command = parse_test_command(spec_file, override=test_command)
+            if allow_unverified_tdd:
+                actor = approved_by.strip() if isinstance(approved_by, str) else ""
+                if not actor:
+                    raise InputValidationError(
+                        "--allow-unverified-tdd requires --approved-by NAME."
+                    )
+                if override_reason is not None and (
+                    not isinstance(override_reason, str)
+                    or not override_reason.strip()
+                ):
+                    raise InputValidationError("--override-reason must not be blank.")
+                evidence_override = {
+                    "approved_by": actor,
+                    "reason": (
+                        override_reason.strip()
+                        if isinstance(override_reason, str)
+                        else DEFAULT_OVERRIDE_REASON
+                    ),
+                }
+            elif override_reason is not None and (
+                not isinstance(override_reason, str) or not override_reason.strip()
+            ):
+                raise InputValidationError("--override-reason must not be blank.")
+            tdd_evidence_artifact_path = self._artifact_path(
+                "tdd", spec_file, context_file
+            )
+
+        scope_state: tuple[Path, str, tuple[str, ...]] | None = None
+        if scope_gate_mode != "off":
+            scope_root = get_working_dir().resolve()
+            scope_artifact_path = self._artifact_path(
+                phase_kind, spec_file, context_file
+            )
+            write_scope_patterns = (
+                parse_write_scope(spec_file) if spec_file is not None else []
+            )
+            allowed_patterns = tuple(
+                sorted(
+                    set(builtin_scope(phase_kind, scope_artifact_path, scope_root))
+                    | set(write_scope_patterns)
+                )
+            )
+            snapshot_id = snapshot_workspace(scope_root)
+            scope_state = (scope_root, snapshot_id, allowed_patterns)
 
         artifact_path = (
             self._artifact_path(phase_kind, spec_file, context_file)
@@ -662,6 +804,128 @@ class PhaseRunner:
         self._last_response_length = len(content)
         log_event("llm_response", phase=phase, executor=executor, response_length=len(content))
 
+        if scope_state is not None:
+            scope_root, snapshot_id, allowed_patterns = scope_state
+            evaluation = evaluate_scope(
+                scope_root,
+                snapshot_id,
+                allowed=allowed_patterns,
+                ignored=scope_gate_ignore,
+            )
+            report_rel = write_scope_report(
+                scope_root,
+                run_id=run_id or str(uuid.uuid4()),
+                phase=phase,
+                phase_kind=phase_kind,
+                mode=scope_gate_mode,
+                evaluation=evaluation,
+            )
+            if scope_gate_mode == "enforce" and evaluation.violations:
+                raise ScopeViolationError(
+                    f"scope violation: {', '.join(evaluation.violations)}; "
+                    f"report: {report_rel}"
+                )
+
+        if (
+            phase_kind == "tdd"
+            and evidence_mode != "off"
+            and tdd_evidence_artifact_path is not None
+        ):
+            root = get_working_dir().resolve()
+            clean_for_evidence = self._strip_markdown_fences(content)
+            self._validate_artifact(
+                "tdd", clean_for_evidence, spec_file, tdd_evidence_artifact_path
+            )
+            declared_paths = extract_test_paths(clean_for_evidence)
+            valid_paths, invalid_paths = validate_test_paths(root, declared_paths)
+            evidence_status = "passed"
+            exit_code: int | None = None
+            timed_out = False
+            stdout = ""
+            stderr = ""
+            if invalid_paths:
+                evidence_status = "invalid-paths"
+            elif tdd_test_command is None:
+                evidence_status = "missing-command"
+            else:
+                command_result = run_test_command(tdd_test_command, cwd=root)
+                exit_code = command_result.exit_code
+                timed_out = command_result.timed_out
+                stdout = command_result.stdout
+                stderr = command_result.stderr
+                evidence_status = (
+                    "passed"
+                    if exit_code == 0 and not timed_out
+                    else "failed"
+                )
+            verified = evidence_status == "passed"
+            evidence_path = evidence_path_for_artifact(tdd_evidence_artifact_path)
+            spec_rel = (
+                self._relative_posix(spec_file, root)
+                if spec_file is not None
+                else None
+            )
+            artifact_rel = self._relative_posix(
+                tdd_evidence_artifact_path, root
+            )
+            evidence_relative = self._relative_posix(evidence_path, root)
+            payload = {
+                "schema_version": 1,
+                "kind": "tdd-evidence",
+                "run_id": run_id or str(uuid.uuid4()),
+                "phase": phase,
+                "spec_path": spec_rel,
+                "tdd_artifact_path": artifact_rel,
+                "test_command": tdd_test_command,
+                "test_paths": sorted(set(valid_paths)),
+                "invalid_paths": sorted(set(invalid_paths)),
+                "status": evidence_status,
+                "verified": verified,
+                "exit_code": exit_code,
+                "timed_out": timed_out,
+                "stdout": stdout,
+                "stderr": stderr,
+                "override": evidence_override if not verified else None,
+                "generated_at": utc_timestamp(),
+            }
+            self._tdd_evidence_path = write_tdd_evidence(
+                root, evidence_path, payload
+            )
+            if not verified:
+                if evidence_status == "invalid-paths":
+                    reason = (
+                        "invalid test paths: "
+                        f"{', '.join(sorted(set(invalid_paths)))}"
+                    )
+                elif evidence_status == "missing-command":
+                    reason = "missing test_command"
+                elif timed_out:
+                    reason = "test command timed out"
+                else:
+                    reason = (
+                        f"test command failed with exit code {exit_code}"
+                    )
+                if evidence_override is not None:
+                    self.console.print(
+                        "Unverified TDD allowed by "
+                        f"{evidence_override['approved_by']}: {reason}; "
+                        f"evidence: {evidence_relative}",
+                        style="yellow",
+                        markup=False,
+                    )
+                elif evidence_mode == "warn":
+                    self.console.print(
+                        f"Unverified TDD evidence: {reason}; "
+                        f"evidence: {evidence_relative}",
+                        style="yellow",
+                        markup=False,
+                    )
+                else:
+                    raise TestEvidenceError(
+                        f"unverified TDD evidence: {reason}; "
+                        f"evidence: {evidence_relative}"
+                    )
+
         # Save session for API executor (for potential resume)
         if executor == "api":
             self._save_session(
@@ -682,6 +946,7 @@ class PhaseRunner:
                     "Herdr did not produce a readable artifact for this phase."
                 )
             artifact_path = owned_path
+            self._validate_artifact(phase_kind, content, spec_file, artifact_path)
             self.console.print(
                 f"✅ Saved to {self._display_path(artifact_path)}",
                 style="green",
@@ -692,6 +957,7 @@ class PhaseRunner:
             owned_path = self.execution_engine.delegator.last_artifact_path
             if owned_path is not None:
                 artifact_path = owned_path
+                self._validate_artifact(phase_kind, content, spec_file, artifact_path)
                 self.console.print(
                     f"✅ Kept the artifact written by {executor}: "
                     f"{self._display_path(artifact_path)}",
@@ -748,6 +1014,31 @@ class PhaseRunner:
 
         return content
 
+    def _validate_artifact(
+        self,
+        phase_kind: str,
+        content: str,
+        spec_path: Path | None,
+        artifact_path: Path | None,
+    ) -> None:
+        fields: dict[str, str] = {}
+        if spec_path is not None and spec_path.is_file():
+            fields = self.state_machine.read_frontmatter_fields(spec_path)
+        audit_round = (
+            round_for_path(artifact_path) if artifact_path is not None else -1
+        )
+        try:
+            validate_phase_artifact(
+                phase_kind,
+                content,
+                spec_id=fields.get("us_id", ""),
+                spec_version=fields.get("spec_version", ""),
+                audit_round=audit_round,
+                today=date.today(),
+            )
+        except ArtifactValidationError as exc:
+            raise ArtifactValidationError(f"artifact invalid: {exc}") from exc
+
     def _save_artifact(
         self,
         phase_kind: str,
@@ -760,22 +1051,7 @@ class PhaseRunner:
             return None
 
         clean_content = self._strip_markdown_fences(content)
-
-        try:
-            validate_api_artifact(phase_kind, clean_content)
-            if phase_kind == "goldfish":
-                fields: dict[str, str] = {}
-                if spec_path is not None and spec_path.is_file():
-                    fields = self.state_machine.read_frontmatter_fields(spec_path)
-                validate_goldfish_report(
-                    clean_content,
-                    spec_id=fields.get("us_id", ""),
-                    spec_version=fields.get("spec_version", ""),
-                    audit_round=round_for_path(artifact_path),
-                    today=date.today(),
-                )
-        except ArtifactValidationError as exc:
-            raise ArtifactValidationError(f"artifact invalid: {exc}") from exc
+        self._validate_artifact(phase_kind, clean_content, spec_path, artifact_path)
 
         try:
             artifact_path.parent.mkdir(parents=True, exist_ok=True)

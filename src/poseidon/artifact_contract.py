@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 import yaml
 
 from poseidon.exceptions import ArtifactValidationError
+from poseidon.goldfish_contract import validate_goldfish_report
 from poseidon.types import _split_frontmatter
 
 _SPEC = "spec"
@@ -94,7 +95,7 @@ def _validate_tdd(frontmatter: dict[str, Any]) -> None:
         raise ArtifactValidationError("invalid timestamp") from exc
 
 
-def validate_api_artifact(phase_kind: str, content: str) -> None:
+def validate_artifact(phase_kind: str, content: str) -> None:
     """Reject responses that are not valid artifacts for the resolved phase kind.
 
     The function is pure: it only inspects ``content``. Phase kinds other than
@@ -143,3 +144,27 @@ def validate_api_artifact(phase_kind: str, content: str) -> None:
         raise ArtifactValidationError("missing verdict")
     if verdict.lower() not in _VERDICTS[phase_kind]:
         raise ArtifactValidationError(f"invalid verdict: {verdict}")
+
+
+validate_api_artifact = validate_artifact
+
+
+def validate_phase_artifact(
+    phase_kind: str,
+    content: str,
+    *,
+    spec_id: str = "",
+    spec_version: str = "",
+    audit_round: int = -1,
+    today: date | None = None,
+) -> None:
+    """Validate a phase artifact with its base contract and kind-specific rules."""
+    validate_artifact(phase_kind, content)
+    if phase_kind == _GOLDFISH:
+        validate_goldfish_report(
+            content,
+            spec_id=spec_id,
+            spec_version=spec_version,
+            audit_round=audit_round,
+            today=today or date.today(),
+        )

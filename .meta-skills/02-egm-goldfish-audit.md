@@ -12,13 +12,15 @@ inputs:
   - audit_round: "integer, 1 for first audit"
 outputs:
   - "specs/<US-ID>.audit.<N>.md"
-  - "side-effect: two metadata fields updated in the spec (status:, goldfish_audit:)"
+  - "verdict in the report frontmatter (Poseidon validates the report and applies the spec state transition)"
 estimated_tokens: 1000-2000
 requires: [01-sdd-spec-writer]
 blocks: [03-tdd-cycle, 05-drift-control]
 ---
 
 # Meta-Skill 02 — EGM Goldfish Audit (Blind Spec Audit)
+
+> **State ownership:** Poseidon validates this artifact and applies the spec state transition itself; do not edit the spec frontmatter.
 
 ## Objective
 
@@ -78,10 +80,9 @@ still in the window.
 
 ## Agent role
 
-**Allowed:** read the four inputs; write `specs/<US-ID>.audit.<N>.md`;
-update exactly two spec metadata fields (`status:`, `goldfish_audit:`).
+**Allowed:** read the four inputs; write `specs/<US-ID>.audit.<N>.md`.
 
-**Forbidden:** read any other file; read prior audits; modify the spec body;
+**Forbidden:** read any other file; read prior audits; edit the spec file;
 propose fixes; rewrite ACs; soften findings; invent findings without a
 specific location; certify with a blocking finding open.
 
@@ -130,22 +131,21 @@ confirmation bias survives.
 **Effective verdict.** The Goldfish writes `effective_verdict:` equal to
 `verdict:`. After the Goldfish finishes, the Navigator may add entries to
 §8 (`## Navigator overrides`). If §8 covers **all** blocking findings,
-the Navigator may set `effective_verdict: audited` and flip the spec's
-`status:` to `audited`. `verdict:` is immutable — it records what the
-Goldfish assessed.
+the Navigator may set `effective_verdict: audited`; Poseidon validates the
+report and applies the spec state transition. `verdict:` is immutable — it
+records what the Goldfish assessed.
 
-### Step 5 — Write report + metadata (cost: ~200 tokens)
+### Step 5 — Write report (cost: ~200 tokens)
 
 1. Write `specs/<US-ID>.audit.<N>.md` using the template below.
-2. Update exactly two spec fields: `status:` (unchanged on `rejected`;
-   `audited` on `audited`) and `goldfish_audit:` (path to report).
-3. Do not touch the spec's body, ACs, tests, contracts, or other metadata.
-   If you notice a typo, put it as INFO in the report — the spec writer
+2. Do not edit the spec file. Poseidon validates this artifact and applies
+   the spec state transition itself; do not edit the spec frontmatter.
+3. If you notice a spec typo, put it as INFO in the report — the spec writer
    fixes it, not you.
 
 The Goldfish does **not** apply overrides. If the Navigator later adds §8
-entries and sets `effective_verdict: audited`, the Navigator also flips
-`status:`.
+entries and sets `effective_verdict: audited`, Poseidon validates the report
+and applies the spec state transition itself.
 
 ## Audit report template (the ONLY output format)
 
@@ -224,7 +224,7 @@ it is not a finding. No fixes. Body ≤ 200 lines; if more, flag the spec.
 | G3 | `rejected` iff ≥1 BLOCKING; `audited` otherwise | yes |
 | G4 | Every finding has category, severity, location, one-sentence body | yes |
 | G5 | Report ≤ 200 lines | yes |
-| G6 | Spec's `status:` and `goldfish_audit:` updated correctly | yes |
+| G6 | Report verdict matches the findings (Poseidon owns the spec transition) | yes |
 | G7 | No other file touched | yes |
 | G8 | No fixes proposed, no findings without location | yes |
 | G9 | `effective_verdict: audited` only if §8 covers all blocking findings | yes |
@@ -239,7 +239,7 @@ it is not a finding. No fixes. Body ≤ 200 lines; if more, flag the spec.
 - ❌ Softening findings to spare feelings.
 - ❌ Flagging "style" / "clarity" / "could be improved".
 - ❌ Reading files outside the four inputs.
-- ❌ Touching the spec body or non-metadata fields.
+- ❌ Editing the spec file (body or frontmatter).
 - ❌ Writing more than 200 lines of audit report.
 - ❌ Producing a second audit file in the same dispatch.
 - ❌ Setting `effective_verdict: audited` without complete §8 overrides.
@@ -263,7 +263,7 @@ Goldfish: reads three files → B1 (event payload shape missing), W1
 
 ```text
 ✅ Goldfish audit passed: specs/<US-ID>.audit.<N>.md (0 blocking, <M> warning, <K> info).
-📁 Spec status: audited. Metadata updated.
+📁 Report verdict: audited. Poseidon applies the spec state transition.
 ➡️  Next: Navigator promotes spec to `approved`, then 03-tdd-cycle.
 ```
 
@@ -271,11 +271,12 @@ Goldfish: reads three files → B1 (event payload shape missing), W1
 
 ```text
 🛑 Goldfish audit rejected: specs/<US-ID>.audit.<N>.md (<N> blocking, <M> warning, <K> info).
-📁 Spec status: draft (unchanged). Blocking findings must be resolved.
+📁 Report verdict: rejected. The spec stays in draft until blocking findings are resolved.
 ➡️  Next: Navigator either (a) routes spec back to 01-sdd-spec-writer
     for fixes (then a new audit round N+1), or (b) adds a
-    `## Navigator overrides` entry in §8 for each blocking finding,
-    sets `effective_verdict: audited`, and flips `status:` to `audited`.
+    `## Navigator overrides` entry in §8 for each blocking finding and
+    sets `effective_verdict: audited` in the report so Poseidon can
+    apply the spec state transition.
 ```
 
 ## What the Goldfish does NOT do
@@ -294,7 +295,8 @@ Goldfish: reads three files → B1 (event payload shape missing), W1
   biases toward "did they fix it?" instead of "what is wrong now?".
 - **One file per round** (`audit.1.md`, `audit.2.md`). The history is
   part of the spec's provenance for Skill 05.
-- **Only two metadata fields updatable.** If the Goldfish could edit
-  content, the audit and the fix would blur.
+- **Report-only output.** The Goldfish writes the audit report and never
+  edits the spec; Poseidon validates the report and applies the transition.
+  If the Goldfish could edit content, the audit and the fix would blur.
 - **`rejected` is not a spec status.** The status tracks the spec's
   lifecycle; the verdict lives in the report.

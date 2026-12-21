@@ -8,7 +8,8 @@ from typing import Any
 
 import yaml
 
-from poseidon.exceptions import DelegationError
+from poseidon.artifact_contract import validate_artifact
+from poseidon.exceptions import ArtifactValidationError, DelegationError
 from poseidon.types import _split_frontmatter
 
 _ARTIFACT_KINDS = ("audit", "drift", "observation", "spec")
@@ -56,6 +57,12 @@ def validate_artifact_content(
     Returns the metadata Poseidon needs (audit round and findings). Raises
     ``DelegationError`` when the artifact cannot be trusted.
     """
+    if phase_kind in {"spec", "goldfish", "drift", "tdd"}:
+        try:
+            validate_artifact(phase_kind, content)
+        except ArtifactValidationError as exc:
+            raise DelegationError(f"Artifact {path} is invalid: {exc}") from exc
+
     parts = _split_frontmatter(content)
     if parts is None:
         raise DelegationError(f"Artifact {path} has no frontmatter.")

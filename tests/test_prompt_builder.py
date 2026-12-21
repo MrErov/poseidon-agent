@@ -42,12 +42,13 @@ def test_drift_prompt_declares_effective_verdict_contract() -> None:
     assert "no-drift | drifted | drifted-accepted" in content
 
 
-def test_non_drift_prompt_omits_drift_contract() -> None:
+def test_goldfish_prompt_declares_effective_verdict_contract() -> None:
     content = _build_user_content(
         artifact_path=Path("specs/US-002.audit.1.md"), phase_kind="goldfish"
     )
 
-    assert "effective_verdict" not in content
+    assert "effective_verdict: audited | rejected" in content
+    assert "no-drift" not in content
 
 
 def test_tdd_prompt_keeps_spec_state_ownership() -> None:

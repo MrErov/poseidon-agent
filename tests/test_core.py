@@ -754,7 +754,7 @@ def test_local_executor_keeps_artifact_written_by_the_cli(
     spec_file.write_text(make_spec(us_id="US-001"), encoding="utf-8")
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
-    report = "---\neffective_verdict: audited\naudit_round: 1\n---\n# Auditoría\n"
+    report = make_report(spec_id="US-001", audit_round=1)
     process = Mock()
     process.pid = 4242
     process.poll.return_value = 0
@@ -1055,8 +1055,13 @@ def test_herdr_executor_uses_persistent_delegator(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, spec_file = _write_inputs(tmp_path)
+    report = make_report(spec_id="US-001", audit_round=1, verdict="rejected")
+    report_path = tmp_path / "specs" / "spec.audit.1.md"
+    report_path.parent.mkdir(exist_ok=True)
+    report_path.write_text(report, encoding="utf-8")
     herdr = Mock()
-    herdr.execute.return_value = "verdict: rejected"
+    herdr.execute.return_value = report
+    herdr.last_artifact_path = report_path
     monkeypatch.chdir(tmp_path)
     runner = PhaseRunner(
         console=_console(StringIO()),
@@ -1074,7 +1079,7 @@ def test_herdr_executor_uses_persistent_delegator(
             herdr_agent="codex",
         )
 
-    assert result == "verdict: rejected"
+    assert result == report
     assert herdr.execute.call_args.args[1] == "codex"
     assert "Contenido de prueba" in herdr.execute.call_args.args[0]
     local_execute.assert_not_called()
@@ -1095,11 +1100,7 @@ def test_herdr_reconciles_agent_edited_spec_with_owned_report(
     )
     report = tmp_path / "specs" / "US-001.audit.1.md"
     report.write_text(
-        "---\n"
-        "effective_verdict: audited\n"
-        "audit_round: 1\n"
-        "---\n"
-        "Audit body\n",
+        make_report(spec_id="US-001", spec_version="0.3.0", audit_round=1),
         encoding="utf-8",
     )
     herdr = Mock()
