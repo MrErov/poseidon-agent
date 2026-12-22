@@ -13,6 +13,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 from rich.console import Console
+from tests.goldfish_fixtures import write_audit_report
 from typer.testing import CliRunner
 
 from poseidon.config_manager import ConfigManager
@@ -77,6 +78,15 @@ def _spec_text(status: str = "audited", write_scope: list[str] | None = None) ->
             lines.append("write_scope: []")
     lines.extend(["---", "# SPEC: US-029"])
     return "\n".join(lines) + "\n"
+
+
+def _write_audit_report(root: Path) -> None:
+    write_audit_report(
+        root / "specs" / "US-029-write-scope-snapshot-gate.audit.1.md",
+        spec_id="US-029",
+        spec_version="0.1.0",
+        audit_round=1,
+    )
 
 
 def _tdd_content() -> str:
@@ -544,6 +554,7 @@ def test_t4_observe_records_violations_and_continues_transition(
         "specs/US-029.spec.md",
         _spec_text(status="audited", write_scope=["custom/**"]),
     )
+    _write_audit_report(root)
     runner = _make_runner()
 
     def actions() -> None:
@@ -608,6 +619,7 @@ def test_t4_enforce_violations_writes_report_then_raises_exact_error(
     _setup_skill(root, "03-tdd-cycle.md")
     _write_config(root, scope_gate="enforce")
     spec = _write(root, "specs/US-029.spec.md", _spec_text(status="audited"))
+    _write_audit_report(root)
     output = StringIO()
     console = Console(
         file=output, force_terminal=False, color_system=None, width=120
@@ -667,6 +679,7 @@ def test_t4_enforce_zero_violations_proceeds_normally(
     _setup_skill(root, "03-tdd-cycle.md")
     _write_config(root, scope_gate="enforce")
     spec = _write(root, "specs/US-029.spec.md", _spec_text(status="audited"))
+    _write_audit_report(root)
     runner = _make_runner()
     monkeypatch.setattr(
         runner.execution_engine,

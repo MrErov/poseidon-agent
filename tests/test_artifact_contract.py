@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 from rich.console import Console
-from tests.goldfish_fixtures import make_report, make_spec
+from tests.goldfish_fixtures import make_report, make_spec, write_audit_report
 from typer.testing import CliRunner
 
 from poseidon import utils
@@ -40,6 +40,8 @@ VALID_SPEC = (
 DRAFT_SPEC = VALID_SPEC
 AUDITED_SPEC = (
     "---\n"
+    "us_id: US-019\n"
+    "spec_version: 0.3.0\n"
     "status: audited\n"
     "goldfish_audit: specs/US-019.audit.1.md\n"
     "drift_report: pending\n"
@@ -644,6 +646,12 @@ def test_phase_2_valid_evidence_marks_implemented(
 ) -> None:
     _phase_file(tmp_path, "2")
     spec = _spec(tmp_path, AUDITED_SPEC)
+    write_audit_report(
+        spec.parent / "US-019.audit.1.md",
+        spec_id="US-019",
+        spec_version="0.3.0",
+        audit_round=1,
+    )
     runner = _runner(tmp_path, monkeypatch)
     evidence = (
         "---\n"

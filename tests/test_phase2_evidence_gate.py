@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 import pytest
 import yaml
 from rich.console import Console
+from tests.goldfish_fixtures import write_audit_report
 from typer.testing import CliRunner
 
 from poseidon import utils
@@ -116,6 +117,12 @@ def _spec(tmp_path: Path, content: str = AUDITED_SPEC) -> Path:
     spec = tmp_path / "specs" / "US-019.spec.md"
     spec.parent.mkdir(parents=True, exist_ok=True)
     spec.write_text(content, encoding="utf-8")
+    write_audit_report(
+        spec.parent / "US-019.audit.1.md",
+        spec_id="US-019",
+        spec_version="0.6.0",
+        audit_round=1,
+    )
     return spec
 
 
@@ -296,8 +303,21 @@ def test_phase2_invalid_does_not_create_specs_directory(
     _phase_file(tmp_path)
     spec = tmp_path / "SINGLE.spec.md"
     spec.write_text(
-        "---\nstatus: audited\ngoldfish_audit: pending\ndrift_report: pending\n---\n# S\n",
+        "---\n"
+        "us_id: US-019\n"
+        "spec_version: 0.6.0\n"
+        "status: audited\n"
+        "goldfish_audit: US-019.audit.1.md\n"
+        "drift_report: pending\n"
+        "---\n"
+        "# S\n",
         encoding="utf-8",
+    )
+    write_audit_report(
+        tmp_path / "US-019.audit.1.md",
+        spec_id="US-019",
+        spec_version="0.6.0",
+        audit_round=1,
     )
     before = spec.read_bytes()
     runner = _runner(tmp_path, monkeypatch)

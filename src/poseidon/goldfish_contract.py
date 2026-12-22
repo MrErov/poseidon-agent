@@ -350,6 +350,7 @@ def validate_goldfish_report(
     spec_version: str,
     audit_round: int,
     today: date,
+    historical: bool = False,
 ) -> None:
     """Validate a Goldfish report after the US-019 base artifact check."""
     loaded = _load_frontmatter(content)
@@ -386,7 +387,7 @@ def validate_goldfish_report(
     audited_at = _parse_date(data.get("audited_at"))
     if audited_at is None:
         _report_fail("invalid audited_at")
-    if audited_at != today:
+    if not historical and audited_at != today:
         _report_fail("stale audited_at")
     if data.get("audited_by") != _GOLDFISH_AUDITOR:
         _report_fail("invalid audited_by")

@@ -4,16 +4,21 @@ from __future__ import annotations
 
 import os
 import re
+from datetime import date
 from pathlib import Path
+from typing import Any, NoReturn
 
 import yaml
 
+from poseidon.artifacts import round_for_path
 from poseidon.exceptions import (
     ArtifactSaveError,
+    ArtifactValidationError,
     GateError,
     IllegalTransitionError,
     InputValidationError,
 )
+from poseidon.goldfish_contract import validate_goldfish_report
 from poseidon.types import (
     _STATUS_PATTERN,
     SpecStatus,
@@ -22,6 +27,113 @@ from poseidon.types import (
 from poseidon.types import (
     VALID_TRANSITIONS as _VALID_TRANSITIONS,
 )
+
+_EVIDENCE_REQUIRED_STATUSES = frozenset({"audited", "approved", "implemented"})
+_DRIVE_PREFIX_PATTERN = re.compile(r"^[A-Za-z]:")
+_EVIDENCE_AUDIT_FILENAME_PATTERN = re.compile(r"^.+\.audit\.\d+\.md$")
+
+
+def _evidence_fail(detail: str) -> NoReturn:
+    raise GateError(
+        f"GATEKEEPER BLOCKED THE PHASE: goldfish audit evidence is invalid: {detail}"
+    )
+
+
+def _load_spec_frontmatter(spec_path: Path) -> dict[str, Any]:
+    try:
+        content = spec_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        _evidence_fail("invalid spec metadata")
+    parts = _split_frontmatter(content)
+    if parts is None:
+        _evidence_fail("invalid spec metadata")
+    _, body, _ = parts
+    try:
+        data = yaml.safe_load(body)
+    except yaml.YAMLError:
+        _evidence_fail("invalid spec metadata")
+    if not isinstance(data, dict):
+        _evidence_fail("invalid spec metadata")
+    return data
+
+
+def _safe_relative_audit_path(value: str) -> Path:
+    if (
+        "\\" in value
+        or value.startswith("/")
+        or _DRIVE_PREFIX_PATTERN.match(value) is not None
+    ):
+        _evidence_fail("invalid goldfish_audit path")
+    segments = value.split("/")
+    if any(segment in {"", ".", ".."} for segment in segments):
+        _evidence_fail("invalid goldfish_audit path")
+    return Path(*segments)
+
+
+def verify_audit_evidence(
+    spec_path: Path | str,
+    *,
+    root: Path | None = None,
+    today: date | None = None,
+) -> None:
+    """Verify that the spec has a valid historical Goldfish audit report."""
+    data = _load_spec_frontmatter(Path(spec_path))
+    metadata: dict[str, str] = {}
+    for field in ("us_id", "spec_version", "goldfish_audit"):
+        value = data.get(field)
+        if not isinstance(value, str) or not value.strip():
+            _evidence_fail("invalid spec metadata")
+        metadata[field] = value
+
+    relative_path = _safe_relative_audit_path(metadata["goldfish_audit"])
+    root_path = Path(root) if root is not None else Path.cwd()
+    root_resolved = root_path.resolve()
+    candidate = root_resolved / relative_path
+    try:
+        resolved = candidate.resolve()
+        inside_root = resolved.is_relative_to(root_resolved)
+    except (OSError, RuntimeError):
+        _evidence_fail("invalid goldfish_audit path")
+    if not inside_root:
+        _evidence_fail("invalid goldfish_audit path")
+    if not resolved.is_file():
+        _evidence_fail("goldfish audit report not found")
+    try:
+        report_text = resolved.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        _evidence_fail("goldfish audit report not found")
+
+    basename = relative_path.name
+    if _EVIDENCE_AUDIT_FILENAME_PATTERN.fullmatch(basename) is None:
+        _evidence_fail("invalid audit_round")
+    audit_round = round_for_path(Path(basename))
+    if audit_round <= 0:
+        _evidence_fail("invalid audit_round")
+
+    check_date = today if today is not None else date.today()
+    try:
+        validate_goldfish_report(
+            report_text,
+            spec_id=metadata["us_id"],
+            spec_version=metadata["spec_version"],
+            audit_round=audit_round,
+            today=check_date,
+            historical=True,
+        )
+    except ArtifactValidationError as exc:
+        _evidence_fail(str(exc))
+
+    parts = _split_frontmatter(report_text)
+    if parts is None:
+        _evidence_fail("invalid frontmatter")
+    try:
+        report_data = yaml.safe_load(parts[1])
+    except yaml.YAMLError:
+        _evidence_fail("invalid frontmatter")
+    if not isinstance(report_data, dict):
+        _evidence_fail("invalid frontmatter")
+    if report_data.get("effective_verdict") != "audited":
+        _evidence_fail("effective_verdict is not audited")
 
 
 class SpecStateMachine:
@@ -63,6 +175,10 @@ class SpecStateMachine:
             raise GateError(
                 f"GATEKEEPER BLOCKED THE PHASE: the spec has not passed the "
                 f"Goldfish audit (current status: {current.value}). Run Phase 1b first."
+            )
+        if current.value in _EVIDENCE_REQUIRED_STATUSES:
+            verify_audit_evidence(
+                Path(spec_path), root=Path.cwd(), today=date.today()
             )
         return current
 

@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 import pytest
 import yaml
 from rich.console import Console
+from tests.goldfish_fixtures import write_audit_report
 from typer.testing import CliRunner
 
 from poseidon.config_manager import ConfigManager, create_default_config
@@ -62,6 +63,15 @@ def _write_config(root: Path, **fields: object) -> Path:
     return _write(root, "config.yaml", yaml.safe_dump(data, sort_keys=False))
 
 
+def _write_audit(root: Path) -> None:
+    write_audit_report(
+        root / "specs" / "US-030-verifiable-tdd-evidence.audit.1.md",
+        spec_id="US-030",
+        spec_version="0.1.0",
+        audit_round=1,
+    )
+
+
 def _spec_text(
     *,
     status: str = "audited",
@@ -95,6 +105,16 @@ def _spec_text(
             lines.append("write_scope: []")
     lines.extend(["---", "# SPEC: US-030"])
     return "\n".join(lines) + "\n"
+
+
+def _write_spec(root: Path, text: str | None = None) -> Path:
+    spec = _write(
+        root,
+        "specs/US-030.spec.md",
+        _spec_text() if text is None else text,
+    )
+    _write_audit(root)
+    return spec
 
 
 def _tdd_content(
@@ -273,7 +293,7 @@ def test_t1_run_signature_and_override_validation_before_model_call(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, evidence_mode="enforce")
-    spec = _write(root, "specs/US-030.spec.md", _spec_text())
+    spec = _write_spec(root)
     runner = _make_runner()
     monkeypatch.setattr(
         runner.execution_engine,
@@ -384,9 +404,8 @@ def test_t2_off_mode_never_parses_test_command(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, evidence_mode="off")
-    spec = _write(
+    spec = _write_spec(
         root,
-        "specs/US-030.spec.md",
         _spec_text(include_test_command=False).replace(
             "drift_report: pending\n", "drift_report: pending\ntest_command: 123\n"
         ),
@@ -717,7 +736,7 @@ def test_t4_verified_evidence_proceeds_and_links_manifest(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, evidence_mode="enforce")
-    spec = _write(root, "specs/US-030.spec.md", _spec_text())
+    spec = _write_spec(root)
     _write(root, "tests/test_tdd_evidence.py", "# real test file\n")
     runner = _make_runner()
     monkeypatch.setattr(
@@ -786,7 +805,7 @@ def test_t4_enforce_failure_raises_exact_error_and_leaves_state_unchanged(
     _setup_skill(root)
     _write_config(root, evidence_mode="enforce")
     original_spec = _spec_text()
-    spec = _write(root, "specs/US-030.spec.md", original_spec)
+    spec = _write_spec(root, original_spec)
     _write(root, "tests/test_tdd_evidence.py", "# real test file\n")
     output = StringIO()
     runner = _make_runner(output)
@@ -892,7 +911,7 @@ def test_t4_enforce_missing_command_invalid_paths_and_timeout_reasons(
         monkeypatch.chdir(root)
         _setup_skill(root)
         _write_config(root, evidence_mode="enforce")
-        spec = _write(root, "specs/US-030.spec.md", spec_text)
+        spec = _write_spec(root, spec_text)
         _write(root, "tests/test_tdd_evidence.py", "# real\n")
         runner = _make_runner()
         monkeypatch.setattr(
@@ -938,7 +957,7 @@ def test_t4_warn_continues_and_prints_warning(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, evidence_mode="warn")
-    spec = _write(root, "specs/US-030.spec.md", _spec_text())
+    spec = _write_spec(root)
     _write(root, "tests/test_tdd_evidence.py", "# real test file\n")
     output = StringIO()
     runner = _make_runner(output)
@@ -973,7 +992,7 @@ def test_t4_override_allows_unverified_with_reason_and_default(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, evidence_mode="enforce")
-    spec = _write(root, "specs/US-030.spec.md", _spec_text())
+    spec = _write_spec(root)
     _write(root, "tests/test_tdd_evidence.py", "# real\n")
     output = StringIO()
     runner = _make_runner(output)
@@ -1015,7 +1034,7 @@ def test_t4_override_allows_unverified_with_reason_and_default(
     monkeypatch.chdir(second_root)
     _setup_skill(second_root)
     _write_config(second_root, evidence_mode="enforce")
-    second_spec = _write(second_root, "specs/US-030.spec.md", _spec_text())
+    second_spec = _write_spec(second_root)
     _write(second_root, "tests/test_tdd_evidence.py", "# real\n")
     second_runner = _make_runner()
     monkeypatch.setattr(
@@ -1047,7 +1066,7 @@ def test_t4_invalid_tdd_contract_still_raises_artifact_validation_error(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, evidence_mode="enforce")
-    spec = _write(root, "specs/US-030.spec.md", _spec_text())
+    spec = _write_spec(root)
     _write(root, "tests/test_tdd_evidence.py", "# real\n")
     runner = _make_runner()
     monkeypatch.setattr(
@@ -1081,7 +1100,7 @@ def test_t5_cli_enforce_failure_exits_1_with_error(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, evidence_mode="enforce")
-    spec = _write(root, "specs/US-030.spec.md", _spec_text())
+    spec = _write_spec(root)
     _write(root, "tests/test_tdd_evidence.py", "# real\n")
     _patch_subprocess(monkeypatch, returncode=1)
 
@@ -1121,7 +1140,7 @@ def test_t5_cli_warn_continues_and_exits_0(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, evidence_mode="warn")
-    _write(root, "specs/US-030.spec.md", _spec_text())
+    _write_spec(root)
     _write(root, "tests/test_tdd_evidence.py", "# real\n")
     _patch_subprocess(monkeypatch, returncode=3)
 
@@ -1159,7 +1178,7 @@ def test_t5_cli_test_command_override_beats_spec_command(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, evidence_mode="enforce")
-    _write(root, "specs/US-030.spec.md", _spec_text())
+    _write_spec(root)
     _write(root, "tests/test_tdd_evidence.py", "# real\n")
     run_mock = _patch_subprocess(monkeypatch, returncode=0)
 
@@ -1196,7 +1215,7 @@ def test_t5_cli_allow_unverified_requires_approved_by_before_model_call(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, evidence_mode="enforce")
-    _write(root, "specs/US-030.spec.md", _spec_text())
+    _write_spec(root)
     _write(root, "tests/test_tdd_evidence.py", "# real\n")
 
     with patch("poseidon.core.litellm.completion") as completion:
@@ -1250,7 +1269,7 @@ def test_t5_cli_override_applies_on_api_resume(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, evidence_mode="enforce")
-    _write(root, "specs/US-030.spec.md", _spec_text())
+    _write_spec(root)
     _write(root, "tests/test_tdd_evidence.py", "# real\n")
     _patch_subprocess(monkeypatch, returncode=0)
 
@@ -1288,7 +1307,7 @@ def test_t5_cli_override_with_approved_by_allows_unverified(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, evidence_mode="enforce")
-    spec = _write(root, "specs/US-030.spec.md", _spec_text())
+    spec = _write_spec(root)
     _write(root, "tests/test_tdd_evidence.py", "# real\n")
     _patch_subprocess(monkeypatch, returncode=1)
 
@@ -1412,7 +1431,7 @@ def test_t7_scope_gate_and_evidence_together_do_not_flag_evidence_file(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, scope_gate="enforce", evidence_mode="enforce")
-    spec = _write(root, "specs/US-030.spec.md", _spec_text())
+    spec = _write_spec(root)
     _write(root, "tests/test_tdd_evidence.py", "# real\n")
     runner = _make_runner()
     monkeypatch.setattr(
@@ -1446,7 +1465,7 @@ def test_t7_enforce_scope_violation_blocks_before_evidence(
     monkeypatch.chdir(root)
     _setup_skill(root)
     _write_config(root, scope_gate="enforce", evidence_mode="enforce")
-    spec = _write(root, "specs/US-030.spec.md", _spec_text())
+    spec = _write_spec(root)
     _write(root, "tests/test_tdd_evidence.py", "# real\n")
     runner = _make_runner()
     monkeypatch.setattr(

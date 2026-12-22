@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import date
+import re
+from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -163,3 +165,39 @@ def make_report(
         f"{note}{extra_body}\n"
     )
     return f"---\n{rendered}---\n{body}"
+
+
+def write_audit_report(
+    path: Path,
+    *,
+    spec_id: str = "US-001",
+    spec_version: str = "0.3.0",
+    audit_round: int | None = None,
+    audited_at: str | None = None,
+    verdict: str = "audited",
+    effective_verdict: str | None = None,
+    blocking: int | None = None,
+    override_rows: list[str] | None = None,
+) -> Path:
+    """Write a valid Goldfish report for a spec fixture.
+
+    Defaults to yesterday's date so the Phase 2 gate must use historical mode.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if audit_round is None:
+        match = re.search(r"\.audit\.(\d+)\.md$", path.name)
+        audit_round = int(match.group(1)) if match else 1
+    if audited_at is None:
+        audited_at = (date.today() - timedelta(days=1)).isoformat()
+    content = make_report(
+        spec_id=spec_id,
+        spec_version=spec_version,
+        audit_round=audit_round,
+        verdict=verdict,
+        effective_verdict=effective_verdict,
+        blocking=blocking,
+        audited_at=audited_at,
+        override_rows=override_rows,
+    )
+    path.write_text(content, encoding="utf-8")
+    return path

@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 from rich.console import Console
-from tests.goldfish_fixtures import make_report, make_spec
+from tests.goldfish_fixtures import make_report, make_spec, write_audit_report
 
 from poseidon.core import GateError, InputValidationError, PhaseRunner
 from poseidon.spec_state_machine import SpecStateMachine
@@ -570,7 +570,22 @@ def test_gatekeeper_allows_audited_spec_with_alias(
 ) -> None:
     """Verifica que el Gatekeeper permite TDD con alias cuando el spec está auditado."""
     spec_file = tmp_path / "spec.md"
-    spec_file.write_text("---\nstatus: audited\n---\n# Especificación", encoding="utf-8")
+    spec_file.write_text(
+        "---\n"
+        "us_id: US-001\n"
+        "spec_version: 0.3.0\n"
+        "status: audited\n"
+        "goldfish_audit: specs/US-001.audit.1.md\n"
+        "---\n"
+        "# Especificación",
+        encoding="utf-8",
+    )
+    write_audit_report(
+        tmp_path / "specs" / "US-001.audit.1.md",
+        spec_id="US-001",
+        spec_version="0.3.0",
+        audit_round=1,
+    )
     skills_dir = tmp_path / ".meta-skills"
     skills_dir.mkdir(exist_ok=True)
     (skills_dir / "03-tdd-cycle.md").write_text("Instrucciones TDD", encoding="utf-8")
@@ -649,7 +664,22 @@ def test_gatekeeper_allows_audited_spec(
     status: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, spec_file = _write_inputs(tmp_path, phase="2")
-    spec_file.write_text(f"---\nstatus: {status}\n---\n# Especificación", encoding="utf-8")
+    spec_file.write_text(
+        "---\n"
+        "us_id: US-001\n"
+        "spec_version: 0.3.0\n"
+        f"status: {status}\n"
+        "goldfish_audit: specs/US-001.audit.1.md\n"
+        "---\n"
+        "# Especificación",
+        encoding="utf-8",
+    )
+    write_audit_report(
+        tmp_path / "specs" / "US-001.audit.1.md",
+        spec_id="US-001",
+        spec_version="0.3.0",
+        audit_round=1,
+    )
     runner = _runner(tmp_path, monkeypatch, StringIO())
     evidence = _tdd_evidence("TDD iniciado")
 
@@ -902,12 +932,19 @@ def test_tdd_phase_transitions_audited_spec_to_implemented(
     spec_file.write_text(
         "---\n"
         "us_id: US-002\n"
+        "spec_version: 0.3.0\n"
         "status: audited\n"
         "goldfish_audit: specs/US-002.audit.4.md\n"
         "drift_report: pending\n"
         "---\n"
         "# US-002\n",
         encoding="utf-8",
+    )
+    write_audit_report(
+        spec_file.parent / "US-002.audit.4.md",
+        spec_id="US-002",
+        spec_version="0.3.0",
+        audit_round=4,
     )
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
@@ -937,8 +974,21 @@ def test_tdd_phase_allows_reentry_on_implemented_spec(
     """An implemented spec can re-enter TDD without a gate error."""
     _, spec_file = _write_inputs(tmp_path, phase="2", spec_name="specs/US-002.spec.md")
     spec_file.write_text(
-        "---\nstatus: implemented\ndrift_report: pending\n---\n# US-002\n",
+        "---\n"
+        "us_id: US-002\n"
+        "spec_version: 0.3.0\n"
+        "status: implemented\n"
+        "goldfish_audit: specs/US-002.audit.1.md\n"
+        "drift_report: pending\n"
+        "---\n"
+        "# US-002\n",
         encoding="utf-8",
+    )
+    write_audit_report(
+        spec_file.parent / "US-002.audit.1.md",
+        spec_id="US-002",
+        spec_version="0.3.0",
+        audit_round=1,
     )
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
@@ -961,7 +1011,20 @@ def test_tdd_phase_tolerates_agent_applied_implemented_status(
 ) -> None:
     _, spec_file = _write_inputs(tmp_path, phase="2", spec_name="specs/US-002.spec.md")
     spec_file.write_text(
-        "---\nstatus: audited\n---\n# US-002\n", encoding="utf-8"
+        "---\n"
+        "us_id: US-002\n"
+        "spec_version: 0.3.0\n"
+        "status: audited\n"
+        "goldfish_audit: specs/US-002.audit.1.md\n"
+        "---\n"
+        "# US-002\n",
+        encoding="utf-8",
+    )
+    write_audit_report(
+        spec_file.parent / "US-002.audit.1.md",
+        spec_id="US-002",
+        spec_version="0.3.0",
+        audit_round=1,
     )
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)

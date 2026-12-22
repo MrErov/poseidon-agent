@@ -619,6 +619,35 @@ def test_report_rejects_stale_audited_at(delta: int) -> None:
     assert str(excinfo.value) == "stale audited_at"
 
 
+@pytest.mark.parametrize("delta", [1, -1])
+def test_report_historical_mode_accepts_other_date(delta: int) -> None:
+    audited_at = (TODAY + timedelta(days=delta)).isoformat()
+    _validate_report(_report(meta={"audited_at": audited_at}), historical=True)
+
+
+@pytest.mark.parametrize(
+    "audited_at", ["2026-13-01", "2026-02-30", 20261217]
+)
+def test_report_historical_mode_rejects_invalid_audited_at(
+    audited_at: object,
+) -> None:
+    with pytest.raises(ArtifactValidationError) as excinfo:
+        _validate_report(
+            _report(meta={"audited_at": audited_at}), historical=True
+        )
+    assert str(excinfo.value) == "invalid audited_at"
+
+
+def test_report_historical_mode_keeps_other_checks() -> None:
+    stale = (TODAY + timedelta(days=1)).isoformat()
+    with pytest.raises(ArtifactValidationError) as excinfo:
+        _validate_report(
+            _report(meta={"audited_at": stale, "spec_id": "US-000"}),
+            historical=True,
+        )
+    assert str(excinfo.value) == "spec_id mismatch"
+
+
 @pytest.mark.parametrize(
     ("verdict", "blocking", "effective"),
     [
