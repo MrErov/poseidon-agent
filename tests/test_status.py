@@ -1,24 +1,33 @@
-"""US-006: enriched, local-only `poseidon status` (TDD seed)."""
+"""US-006/US-032: enriched, local-only `poseidon status` (TDD seed)."""
 
 from __future__ import annotations
 
 import subprocess
 import sys
+from dataclasses import fields
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from tests.goldfish_fixtures import make_spec, write_audit_report
 from typer.testing import CliRunner
 
+from poseidon.exceptions import GateError, PoseidonError
 from poseidon.main import app
 from poseidon.spec_state_machine import SpecStateMachine
 from poseidon.status import (
     ObservabilityStatus,
+    SpecInfo,
     collect_spec_info,
     observability_status,
 )
 
 cli = CliRunner()
+
+AUDIT_EVIDENCE_PREFIX = (
+    "GATEKEEPER BLOCKED THE PHASE: goldfish audit evidence is invalid: "
+)
+AUDIT_REPORT_NOT_FOUND = AUDIT_EVIDENCE_PREFIX + "goldfish audit report not found"
 
 
 def _compact(output: str) -> str:
@@ -69,6 +78,36 @@ def _write_config(root: Path) -> None:
 def _write_drift(path: Path, frontmatter: str, body: str = "") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"---\n{frontmatter}\n---\n{body}", encoding="utf-8")
+    return path
+
+
+def _write_audit_spec(
+    root: Path,
+    *,
+    name: str = "US-032",
+    status: str = "certified",
+    goldfish_audit: str | None = None,
+    us_id: str | None = None,
+    spec_version: str = "0.1.0",
+) -> Path:
+    specs = root / "specs"
+    specs.mkdir(parents=True, exist_ok=True)
+    audit_path = (
+        goldfish_audit
+        if goldfish_audit is not None
+        else f"specs/{name}.audit.1.md"
+    )
+    path = specs / f"{name}.spec.md"
+    path.write_text(
+        make_spec(
+            us_id=us_id or name,
+            spec_version=spec_version,
+            status=status,
+            goldfish_audit=audit_path,
+            drift_report="pending",
+        ),
+        encoding="utf-8",
+    )
     return path
 
 
@@ -245,12 +284,314 @@ class TestObservabilityFlags:
             assert secret not in result.output
 
 
+class TestSpecInfoAuditEvidence:
+    def test_audit_evidence_is_final_field_and_record_is_frozen(self) -> None:
+        assert [field.name for field in fields(SpecInfo)] == [
+            "path",
+            "status",
+            "audit_rounds",
+            "drift",
+            "audit_evidence",
+        ]
+        info = SpecInfo(
+            path="specs/US-032.spec.md",
+            status="audited",
+            audit_rounds=1,
+            drift="pending",
+            audit_evidence="ok",
+        )
+        with pytest.raises(AttributeError):
+            info.status = "draft"  # type: ignore[misc]
+
+    @pytest.mark.parametrize("value", ["ok", "missing", "invalid"])
+    def test_accepts_documented_values(self, value: str) -> None:
+        info = SpecInfo(
+            path="specs/US-032.spec.md",
+            status="audited",
+            audit_rounds=1,
+            drift="pending",
+            audit_evidence=value,  # type: ignore[arg-type]
+        )
+        assert info.audit_evidence == value
+
+    def test_rejects_any_other_value(self) -> None:
+        with pytest.raises(ValueError) as exc:
+            SpecInfo(
+                path="specs/US-032.spec.md",
+                status="audited",
+                audit_rounds=1,
+                drift="pending",
+                audit_evidence="unknown",  # type: ignore[arg-type]
+            )
+        assert str(exc.value) == "invalid audit_evidence"
+
+
+class TestAuditEvidenceClassification:
+    @pytest.mark.parametrize(
+        ("error_type", "message", "expected"),
+        [
+            (None, None, "ok"),
+            (GateError, AUDIT_REPORT_NOT_FOUND, "missing"),
+            (PoseidonError, AUDIT_REPORT_NOT_FOUND, "invalid"),
+            (
+                GateError,
+                AUDIT_EVIDENCE_PREFIX + "invalid spec metadata",
+                "invalid",
+            ),
+            (PoseidonError, "boom", "invalid"),
+            (OSError, "denied", "invalid"),
+            (RuntimeError, "unexpected", "invalid"),
+        ],
+    )
+    def test_classifies_verifier_outcome(
+        self,
+        tmp_path: Path,
+        error_type: type[Exception] | None,
+        message: str | None,
+        expected: str,
+    ) -> None:
+        spec = _write_spec(tmp_path)
+        root = tmp_path.resolve()
+        if error_type is None:
+            verifier = patch(
+                "poseidon.status.verify_audit_evidence", return_value=None
+            )
+        else:
+            verifier = patch(
+                "poseidon.status.verify_audit_evidence",
+                side_effect=error_type(message or ""),
+            )
+        with verifier:
+            info = collect_spec_info(spec, root)
+        assert info.audit_evidence == expected
+
+    def test_calls_verifier_with_spec_path_and_resolved_root(
+        self, tmp_path: Path
+    ) -> None:
+        root = (tmp_path / "ws").resolve()
+        spec = _write_spec(root)
+        with patch(
+            "poseidon.status.verify_audit_evidence", return_value=None
+        ) as verifier:
+            info = collect_spec_info(spec, root)
+        verifier.assert_called_once_with(spec, root=root)
+        assert info.audit_evidence == "ok"
+
+    def test_base_exceptions_are_not_swallowed(self, tmp_path: Path) -> None:
+        spec = _write_spec(tmp_path)
+        with patch(
+            "poseidon.status.verify_audit_evidence",
+            side_effect=KeyboardInterrupt("stop"),
+        ):
+            with pytest.raises(KeyboardInterrupt):
+                collect_spec_info(spec, tmp_path.resolve())
+
+
+class TestAuditEvidenceCli:
+    @pytest.mark.parametrize("state", ["ok", "missing", "invalid"])
+    def test_detail_appends_audit_evidence(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str
+    ) -> None:
+        _write_config(tmp_path)
+        if state == "missing":
+            _write_audit_spec(tmp_path, goldfish_audit="pending")
+            expected_audits = 0
+        else:
+            _write_audit_spec(tmp_path)
+            report = tmp_path / "specs" / "US-032.audit.1.md"
+            if state == "ok":
+                write_audit_report(
+                    report,
+                    spec_id="US-032",
+                    spec_version="0.1.0",
+                    audit_round=1,
+                    audited_at="2020-01-02",
+                )
+            else:
+                write_audit_report(
+                    report,
+                    spec_id="US-032",
+                    spec_version="0.1.0",
+                    audit_round=1,
+                    audited_at="2020-01-02",
+                    verdict="rejected",
+                    effective_verdict="rejected",
+                    blocking=1,
+                )
+            expected_audits = 1
+        monkeypatch.chdir(tmp_path)
+
+        result = cli.invoke(app, ["status"])
+
+        assert result.exit_code == 0, result.output
+        compact = _compact(result.output)
+        assert "specs/US-032.spec.md" in result.output
+        assert f"certified·audits={expected_audits}/3·drift=pending" in compact
+        assert (
+            f"certified·audits={expected_audits}/3·drift=pending·audit={state}"
+            in compact
+        )
+
+
+class TestAuditEvidenceMatrix:
+    @pytest.mark.parametrize("status", ["draft", "audited", "certified"])
+    def test_valid_historical_report_is_ok_independent_of_status(
+        self, tmp_path: Path, status: str
+    ) -> None:
+        root = tmp_path.resolve()
+        spec = _write_audit_spec(root, status=status)
+        write_audit_report(
+            root / "specs" / "US-032.audit.1.md",
+            spec_id="US-032",
+            spec_version="0.1.0",
+            audit_round=1,
+            audited_at="2020-01-02",
+        )
+
+        assert collect_spec_info(spec, root).audit_evidence == "ok"
+
+    @pytest.mark.parametrize(
+        "goldfish_audit", ["pending", "specs/US-032.audit.1.md"]
+    )
+    def test_missing_report_is_missing(
+        self, tmp_path: Path, goldfish_audit: str
+    ) -> None:
+        root = tmp_path.resolve()
+        spec = _write_audit_spec(root, goldfish_audit=goldfish_audit)
+
+        assert collect_spec_info(spec, root).audit_evidence == "missing"
+
+    @pytest.mark.parametrize(
+        "unsafe_path",
+        [
+            "specs\\US-032.audit.1.md",
+            "/specs/US-032.audit.1.md",
+            "C:/specs/US-032.audit.1.md",
+            "specs//US-032.audit.1.md",
+            "specs/./US-032.audit.1.md",
+            "specs/../specs/US-032.audit.1.md",
+        ],
+    )
+    def test_unsafe_or_traversal_path_is_invalid(
+        self, tmp_path: Path, unsafe_path: str
+    ) -> None:
+        root = tmp_path.resolve()
+        spec = _write_audit_spec(root, goldfish_audit=unsafe_path)
+
+        assert collect_spec_info(spec, root).audit_evidence == "invalid"
+
+    @pytest.mark.parametrize(
+        "filename",
+        ["US-032.drift.1.md", "US-032.audit.0.md", "US-032-report.md"],
+    )
+    def test_wrong_audit_round_filename_is_invalid(
+        self, tmp_path: Path, filename: str
+    ) -> None:
+        root = tmp_path.resolve()
+        spec = _write_audit_spec(
+            root, goldfish_audit=f"specs/{filename}"
+        )
+        write_audit_report(
+            root / "specs" / filename,
+            spec_id="US-032",
+            spec_version="0.1.0",
+            audit_round=1,
+            audited_at="2020-01-02",
+        )
+
+        assert collect_spec_info(spec, root).audit_evidence == "invalid"
+
+    def test_rejected_report_is_invalid(self, tmp_path: Path) -> None:
+        root = tmp_path.resolve()
+        spec = _write_audit_spec(root)
+        write_audit_report(
+            root / "specs" / "US-032.audit.1.md",
+            spec_id="US-032",
+            spec_version="0.1.0",
+            audit_round=1,
+            audited_at="2020-01-02",
+            verdict="rejected",
+            effective_verdict="rejected",
+            blocking=1,
+        )
+
+        assert collect_spec_info(spec, root).audit_evidence == "invalid"
+
+    def test_incoherent_report_round_is_invalid(self, tmp_path: Path) -> None:
+        root = tmp_path.resolve()
+        spec = _write_audit_spec(
+            root, goldfish_audit="specs/US-032.audit.2.md"
+        )
+        write_audit_report(
+            root / "specs" / "US-032.audit.2.md",
+            spec_id="US-032",
+            spec_version="0.1.0",
+            audit_round=1,
+            audited_at="2020-01-02",
+        )
+
+        assert collect_spec_info(spec, root).audit_evidence == "invalid"
+
+    def test_missing_required_metadata_is_invalid(self, tmp_path: Path) -> None:
+        root = tmp_path.resolve()
+        spec = _write_spec(root)
+
+        assert collect_spec_info(spec, root).audit_evidence == "invalid"
+
+    def test_unreadable_spec_is_invalid(self, tmp_path: Path) -> None:
+        root = tmp_path.resolve()
+        spec = _write_audit_spec(root)
+        write_audit_report(
+            root / "specs" / "US-032.audit.1.md",
+            spec_id="US-032",
+            spec_version="0.1.0",
+            audit_round=1,
+            audited_at="2020-01-02",
+        )
+
+        with patch.object(
+            Path, "read_text", side_effect=OSError("permission denied")
+        ):
+            info = collect_spec_info(spec, root)
+
+        assert info.status == "unknown"
+        assert info.drift == "unknown"
+        assert info.audit_evidence == "invalid"
+
+
+class TestAuditEvidenceDocs:
+    @pytest.mark.parametrize(
+        "relative_path",
+        [
+            "docs/context/cli.md",
+            "docs/usage.md",
+            "docs/es/usage.md",
+            "docs/pt/usage.md",
+        ],
+    )
+    def test_docs_document_audit_evidence_values(
+        self, relative_path: str
+    ) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        text = (repo_root / relative_path).read_text(encoding="utf-8")
+
+        assert "audit=ok|missing|invalid" in text
+
+
 class TestOfflineReadOnly:
     def test_status_does_not_write_or_use_network_or_runner(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _write_spec(tmp_path)
-        monkeypatch.chdir(tmp_path)
+        root = tmp_path.resolve()
+        _write_audit_spec(root)
+        write_audit_report(
+            root / "specs" / "US-032.audit.1.md",
+            spec_id="US-032",
+            spec_version="0.1.0",
+            audit_round=1,
+            audited_at="2020-01-02",
+        )
+        monkeypatch.chdir(root)
         before = {
             path.relative_to(tmp_path): path.read_bytes()
             for path in tmp_path.rglob("*")
@@ -333,3 +674,4 @@ class TestDegradation:
 
         assert info.status == "certified"
         assert info.drift == "pending"
+        assert info.audit_evidence == "invalid"

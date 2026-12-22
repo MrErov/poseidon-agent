@@ -27,7 +27,7 @@ poseidon run --phase 1b
 - Cuando `specs/` contiene exactamente un `*.spec.md`, Poseidon lo usa e imprime `ℹ️ Auto-detected spec: specs/US-002.spec.md`.
 - El role se resuelve de `--role`, luego `phase_roles`, luego `default_role` en `config.yaml`, y finalmente `tester`.
 - `poseidon run` sin argumentos o con `-i` abre un wizard para fase, spec y role.
-- `poseidon status` muestra las fases, el role por defecto, el `status · audits=N/3 · drift=verdict` de cada spec, y si JSONL, traces y métricas están habilitados, sin imprimir valores de endpoint.
+- `poseidon status` muestra las fases, el role por defecto, el `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid` de cada spec, y si JSONL, traces y métricas están habilitados, sin imprimir valores de endpoint. `audit=ok` indica evidencia de auditoría histórica válida, `audit=missing` un reporte ausente y `audit=invalid` metadatos, ruta, ronda, reporte o veredicto inválidos.
 
 ## Comandos para power-users
 

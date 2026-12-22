@@ -12,6 +12,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 - Manage MCP server registry across agents (opencode, codex, claude)
 - Run environment health checks (`doctor`) and archive local residue (`clean`)
 - **US-006 (certified): enriched read-only status** — `status.py` collects recorded spec status, current+archived audit counts, safely confined drift verdicts and observability flags; no writes, network, model/core/OTel imports or endpoint disclosure
+- **US-032: status audit evidence** — `poseidon status` appends `audit=ok|missing|invalid` using the unchanged read-only `verify_audit_evidence`: `ok` for valid historical audited evidence, `missing` only when the report file is absent, and `invalid` for metadata/path/round/report/verdict failures; local, read-only and isolated from core/model/OTel imports
 - **US-007 (certified): extended offline doctor** — `doctor.py` validates executor binary overrides, LiteLLM/OTel package availability, OTLP URL syntax and workspace permissions without imports, executions, network probes or writes
 - **US-008 (certified): OpenCode model catalog check** — `model_catalog.py` collects OpenCode-bound role/Herdr/agent model references and compares them with one `opencode models` call; read-only, no model execution, no writes and no stderr/environment disclosure
 - **US-013 (certified): declarative checks sidecar** — `checks verify` loads the sibling `.checks.yaml`, wires the US-012 manifest and filtered journal events, and reports PASS/FAIL; read-only, no command execution, no core/LLM/OTel imports beyond the package initializer
@@ -32,7 +33,7 @@ Typer-based command-line interface exposing Poseidon's phase orchestration, conf
 ## Public interface
 - `poseidon` — Typer app entry point (`src/poseidon/main.py:app`)
 - `poseidon run` — Execute a phase (core user-facing command); `--force` allows another Goldfish round after the 3-round limit and then requires `--approved-by NAME`; `--override-reason TEXT` is optional and defaults to `audit limit override` (US-014); `--scope-gate MODE` overrides config `scope_gate` for this run (US-029); `--test-command TEXT` overrides spec `test_command`, and `--allow-unverified-tdd` with `--approved-by NAME` allows unverified TDD evidence (US-030)
-- `poseidon status` — Show phases, default role, spec `status · audits=N/3 · drift=verdict`, and `jsonl/traces/metrics` flags without endpoint values (US-006)
+- `poseidon status` — Show phases, default role, spec `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid`, and `jsonl/traces/metrics` flags without endpoint values (US-006, US-032)
 - `poseidon demo` — Offline walkthrough ending with blocked gate
 - `poseidon tui` — Launch Textual interactive interface
 - `poseidon doctor` — Environment health check; validates skills/config/executors/API keys, local binary overrides, dependency metadata, OTLP URL syntax (values never rendered) and workspace permissions; `--strict` fails on local hygiene residue (US-007); `--security` adds informational trust-boundary rows without changing exit readiness (US-015)

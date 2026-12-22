@@ -1,7 +1,8 @@
-"""Local, read-only data collection for ``poseidon status`` (US-006).
+"""Local, read-only data collection for ``poseidon status`` (US-006/US-032).
 
 This module intentionally has no core, model or OpenTelemetry imports. All
-metadata is read as recorded on disk; no audit, drift or phase is recomputed.
+metadata is read as recorded on disk; only audit evidence validity is checked
+via the existing read-only validator (US-032).
 """
 
 from __future__ import annotations
@@ -9,9 +10,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
-from poseidon.exceptions import PoseidonError
-from poseidon.spec_state_machine import SpecStateMachine
+from poseidon.exceptions import GateError, PoseidonError
+from poseidon.spec_state_machine import SpecStateMachine, verify_audit_evidence
+
+_AUDIT_REPORT_NOT_FOUND = (
+    "GATEKEEPER BLOCKED THE PHASE: goldfish audit evidence is invalid: "
+    "goldfish audit report not found"
+)
 
 
 @dataclass(frozen=True)
@@ -22,6 +29,11 @@ class SpecInfo:
     status: str
     audit_rounds: int
     drift: str
+    audit_evidence: Literal["ok", "missing", "invalid"]
+
+    def __post_init__(self) -> None:
+        if self.audit_evidence not in {"ok", "missing", "invalid"}:
+            raise ValueError("invalid audit_evidence")
 
 
 @dataclass(frozen=True)
@@ -93,6 +105,18 @@ def _drift_verdict(
     )
 
 
+def _audit_evidence(
+    spec_path: Path, root: Path
+) -> Literal["ok", "missing", "invalid"]:
+    try:
+        verify_audit_evidence(spec_path, root=root)
+    except Exception as exc:
+        if isinstance(exc, GateError) and str(exc) == _AUDIT_REPORT_NOT_FOUND:
+            return "missing"
+        return "invalid"
+    return "ok"
+
+
 def collect_spec_info(spec_path: Path, root: Path) -> SpecInfo:
     """Collect one spec's recorded metadata without any side effects."""
     root = root.resolve()
@@ -115,6 +139,7 @@ def collect_spec_info(spec_path: Path, root: Path) -> SpecInfo:
             if fields is not None
             else "pending"
         )
+    audit_evidence = _audit_evidence(spec_path, root)
 
     try:
         display_path = spec_path.relative_to(root).as_posix()
@@ -125,6 +150,7 @@ def collect_spec_info(spec_path: Path, root: Path) -> SpecInfo:
         status=status,
         audit_rounds=audit_rounds,
         drift=drift,
+        audit_evidence=audit_evidence,
     )
 
 

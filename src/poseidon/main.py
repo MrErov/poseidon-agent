@@ -1249,6 +1249,7 @@ def status_command() -> None:
         info = collect_spec_info(spec_path, root)
         detail = (
             f"{info.status} · audits={info.audit_rounds}/3 · drift={info.drift}"
+            f" · audit={info.audit_evidence}"
         )
         table.add_row("Spec", info.path, detail)
 

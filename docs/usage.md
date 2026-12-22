@@ -27,7 +27,7 @@ poseidon run --phase 1b
 - When `specs/` contains exactly one `*.spec.md`, Poseidon uses it and prints `ℹ️ Auto-detected spec: specs/US-002.spec.md`.
 - The role is resolved from `--role`, then `phase_roles`, then `default_role` in `config.yaml`, and finally `tester`.
 - `poseidon run` without arguments or with `-i` opens a wizard for phase, spec, and role.
-- `poseidon status` shows the phases, the default role, each spec's `status · audits=N/3 · drift=verdict`, and whether JSONL, traces and metrics are enabled, without printing endpoint values.
+- `poseidon status` shows the phases, the default role, each spec's `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid`, and whether JSONL, traces and metrics are enabled, without printing endpoint values. `audit=ok` means valid historical audit evidence, `audit=missing` an absent report, and `audit=invalid` invalid metadata, path, round, report or verdict.
 
 ## Power-user commands
 
