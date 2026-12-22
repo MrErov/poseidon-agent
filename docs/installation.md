@@ -6,7 +6,7 @@
 
 - Python 3.10+
 - [uv](https://docs.astral.sh/uv/) (recommended) or `pip`
-- An AI coding subscription with one CLI installed: [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://github.com/openai/codex) or [OpenCode](https://opencode.ai)
+- An AI coding subscription with one CLI installed: [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), [OpenCode](https://opencode.ai) or Antigravity CLI (`agy`)
 - Or, if you prefer pay-per-token: an API key for LiteLLM (NVIDIA NIM, OpenAI, Anthropic...)
 
 ## Install from source
@@ -20,7 +20,7 @@ uv pip install -e .
 
 ## Credentials
 
-**Subscription executors need no key.** Poseidon shells out to `claude`, `codex` or `opencode`, and each CLI uses the login and plan you already have.
+**Subscription executors need no key.** Poseidon shells out to `claude`, `codex`, `opencode` or `agy`, and each CLI uses the login and plan you already have. `agy` is resolved from an explicit mapping, `POSEIDON_ANTIGRAVITY_BIN`, `PATH`, or `~/.gemini/bin/agy` (`agy.exe` on Windows).
 
 Only the API executor needs a key. Create a `.env` file with your provider credential (Graphify is optional):
 

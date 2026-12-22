@@ -1,11 +1,11 @@
 # CONTEXT: execution
 
 ## Purpose
-ExecutionEngine and delegators run inference through LiteLLM API or delegate to local CLIs (Claude Code, Codex, OpenCode) and persistent Herdr terminals, with timeout, cancellation, and artifact capture.
+ExecutionEngine and delegators run inference through LiteLLM API or delegate to local CLIs (Claude Code, Codex, OpenCode, Antigravity) and persistent Herdr terminals, with timeout, cancellation, and artifact capture.
 
 ## Responsibilities
 - **ExecutionEngine** (`execution_engine.py`): Routes to API (`_execute_api`) or delegators (`_execute_delegator`); extracts content from LiteLLM response; US-005 resets and captures best-effort `last_usage` (prompt/completion tokens and cost) immediately after API completion, before content validation; local executors leave it `None`
-- **LocalCLIDelegator** (`delegator.py`): Spawns CLI subprocesses without shell; kills process tree on timeout; captures stdout/stderr; adopts CLI-written artifacts
+- **LocalCLIDelegator** (`delegator.py`): Spawns CLI subprocesses without shell; kills process tree on timeout; captures stdout/stderr; adopts CLI-written artifacts; for `antigravity` invokes `agy` with stream-json stdin/argv, parses the last `result` event, and resolves the binary via mapping, env override, PATH, or `~/.gemini/bin/agy(.exe)`
 - **HerdrDelegator** (`herdr_delegator.py`): Manages persistent JSON-RPC connection to `hc connect`; runs agents in persistent, headless, or headless-in-terminal modes; reuses live terminals; detects fatal provider errors; supports resume
 
 ## Public interface
@@ -27,13 +27,13 @@ ExecutionEngine and delegators run inference through LiteLLM API or delegate to 
 ## Commands
 - Build: N/A (library modules)
 - Test: `.venv\Scripts\python.exe -m pytest tests/test_delegator.py tests/test_herdr_delegator.py tests/test_execution_engine.py`
-- Run: Via `poseidon run` with `--executor api|claude-code|codex|opencode|herdr`
+- Run: Via `poseidon run` with `--executor api|claude-code|codex|opencode|antigravity|herdr`
 
 ## Gotchas / Observed tech debt
 - **HerdrDelegator** is 947 lines with three execution modes (persistent, headless, headless_in_terminal) and complex terminal lifecycle
 - JSON-RPC protocol with `hc connect` is external dependency; no version pinning
 - Fatal error detection (`failures.find_fatal_error`) uses hardcoded markers; provider-specific
-- Local CLI command lines hardcoded (`claude -p`, `codex exec -`, `opencode run`); CLI updates may break
+- Local CLI command lines hardcoded (`claude -p`, `codex exec -`, `opencode run`, `agy --input-format stream-json --output-format stream-json`); CLI updates may break
 - `HerdrDelegator._wait_for_turn` polls with progress reporting; total timeout per phase configurable
 - Execution emits JSONL events through `utils.log_event`; the orchestrator adds run correlation and exports buffered OTLP spans when `POSEIDON_OTLP_ENDPOINT` is set
 

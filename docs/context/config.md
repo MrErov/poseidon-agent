@@ -5,7 +5,7 @@ ConfigManager loads, validates, and resolves role/executor/model configuration f
 
 ## Responsibilities
 - Load and validate `config.yaml` (version, default_role, roles, phase_roles, herdr, model_routing, **workspace**, **policies**, **policy_mode**)
-- Resolve execution config with precedence: CLI args > role config > phase_roles > default_role > built-in defaults
+- Resolve execution config with precedence: CLI args > role config > phase_roles > default_role > built-in defaults; valid executors include `api`, `antigravity`, `claude-code`, `codex`, `opencode`, and `herdr`
 - Provide model routing (planner, coder, reviewer, default) with fallbacks
 - Validate Herdr settings (timeouts, modes, launch types, error markers)
 - Validate optional `workspace` config (`export: none|icm|obsidian`, `root`, `auto`) and normalize absent values: absent config file → `{}`; absent `workspace` key → `export: none`, `auto: false`, `root: null`; `workspace` without `export` → `none`; absent `auto` → `false`; unknown keys/type errors raise `ConfigValidationError`

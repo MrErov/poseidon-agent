@@ -38,7 +38,7 @@ class ConfigManager:
     """Resolve agent roles without imposing a configuration on other projects."""
 
     DEFAULT_ROLE = "tester"
-    _VALID_EXECUTORS = {"api", "claude-code", "codex", "opencode", "herdr"}
+    _VALID_EXECUTORS = {"api", "antigravity", "claude-code", "codex", "opencode", "herdr"}
     _VALID_RUNTIMES = {"api", "herdr"}
     _VALID_MODES = {"persistent", "headless"}
     _VALID_LAUNCHES = {"interactive", "headless_in_terminal"}

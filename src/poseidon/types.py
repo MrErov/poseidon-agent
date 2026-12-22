@@ -49,7 +49,7 @@ _ALLOWED_GATE_STATUSES = {
     SpecStatus.APPROVED.value,
     SpecStatus.IMPLEMENTED.value,
 }
-_LOCAL_EXECUTORS = {"claude-code", "codex", "opencode"}
+_LOCAL_EXECUTORS = {"antigravity", "claude-code", "codex", "opencode"}
 _PHASE_ALIASES: dict[str, str] = {
     "0": "00-context-bootstrap.md",
     "00": "00-context-bootstrap.md",

@@ -8,6 +8,7 @@ Ejecute Poseidon desde la raíz del proyecto conteniendo `.meta-skills/`. Estos 
 poseidon run --phase 00-context-bootstrap --executor claude-code
 poseidon run --phase 1a --spec specs/US-001.md --context docs/context/api.md --executor claude-code
 poseidon run --phase 1b --spec specs/US-001.md --context docs/context/api.md --executor codex
+poseidon run --phase 1a --spec specs/US-001.md --executor antigravity --model gemini-4-neon-high
 ```
 
 Con el executor API, pase un modelo LiteLLM:
@@ -15,6 +16,8 @@ Con el executor API, pase un modelo LiteLLM:
 ```bash
 poseidon run --phase 1a --spec specs/US-001.md --model nvidia_nim/<modelo-disponible>
 ```
+
+`antigravity` acepta IDs de modelos de `agy` (por ejemplo `gemini-4-neon-high` o `claude-sonnet-5-5-medium`) mediante `--model` o un `model` a nivel de role; sin modelo, `agy` usa su default.
 
 ## Padrões inteligentes & wizard interactivo
 
@@ -43,7 +46,7 @@ poseidon models list
 poseidon models check
 poseidon models check --json
 
-# Reconfigure executor (Claude Code/Codex/OpenCode/API) y modelos interactivamente
+# Reconfigure executor (Claude Code/Codex/OpenCode/Antigravity/API) y modelos interactivamente
 poseidon config init
 
 # Registro MCP: vea todo servidor MCP a través de sus agents

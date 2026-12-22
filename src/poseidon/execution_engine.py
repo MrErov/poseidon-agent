@@ -12,7 +12,7 @@ from poseidon.herdr_delegator import HerdrDelegator
 from poseidon.metrics import extract_usage
 from poseidon.prompt_builder import PromptBuilder
 
-_LOCAL_EXECUTORS = {"claude-code", "codex", "opencode"}
+_LOCAL_EXECUTORS = {"antigravity", "claude-code", "codex", "opencode"}
 
 
 def _import_litellm() -> Any:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import signal
@@ -22,11 +23,13 @@ class LocalCLIDelegator:
         "claude-code": "claude",
         "codex": "codex",
         "opencode": "opencode",
+        "antigravity": "agy",
     }
     _EXECUTABLE_ENV_VARS = {
         "claude-code": "POSEIDON_CLAUDE_CODE_BIN",
         "codex": "POSEIDON_CODEX_BIN",
         "opencode": "POSEIDON_OPENCODE_BIN",
+        "antigravity": "POSEIDON_ANTIGRAVITY_BIN",
     }
     _MAX_ERROR_OUTPUT = 2000
     _KILL_GRACE_SECONDS = 5.0
@@ -69,18 +72,42 @@ class LocalCLIDelegator:
             command = [executable, "-p", "--output-format", "text"]
         elif normalized_cli == "codex":
             command = [executable, "exec", "-"]
+        elif normalized_cli == "antigravity":
+            command = [
+                executable,
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+            ]
         else:
             command = [executable, "run"]
 
         if model and model.strip():
             command.extend(["--model", model.strip()])
 
+        stdin_payload = prompt
+        if normalized_cli == "antigravity":
+            stdin_payload = (
+                json.dumps(
+                    {"event": "user", "message": {"content": prompt}},
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+
         self.last_artifact_path = None
         started_at = time.time()
-        stdout, stderr, returncode = self._run(command, prompt, normalized_cli)
+        stdout, stderr, returncode = self._run(
+            command, stdin_payload, normalized_cli
+        )
 
         if returncode != 0:
-            details = self._error_details(stderr, stdout)
+            if normalized_cli == "antigravity":
+                result = self._antigravity_result(stdout)
+                details = self._antigravity_error_details(result, stderr, stdout)
+            else:
+                details = self._error_details(stderr, stdout)
             raise DelegationError(
                 f"{normalized_cli} exited with code {returncode}: {details}"
             )
@@ -105,7 +132,33 @@ class LocalCLIDelegator:
                     f"{artifact_path}: {failure}"
                 )
 
-        output = (stdout or "").strip()
+        if normalized_cli == "antigravity":
+            result = self._antigravity_result(stdout)
+            if result is None:
+                details = self._error_details(stderr, "")
+                raise DelegationError(
+                    f"{normalized_cli} returned no result event in stream-json "
+                    f"output. {details}"
+                )
+            status = result.get("status")
+            if status != "SUCCESS":
+                error = result.get("error")
+                if isinstance(error, str) and error.strip():
+                    detail = error.strip()
+                else:
+                    detail = self._error_details(stderr, "")
+                raise DelegationError(
+                    f"{normalized_cli} returned result status {status!r}: {detail}"
+                )
+            response = result.get("response")
+            if not isinstance(response, str):
+                raise DelegationError(
+                    f"{normalized_cli} result is missing a string response."
+                )
+            output = response.strip()
+        else:
+            output = (stdout or "").strip()
+
         if not output:
             details = self._error_details(stderr, "")
             raise DelegationError(
@@ -113,6 +166,41 @@ class LocalCLIDelegator:
             )
 
         return output
+
+    @staticmethod
+    def _antigravity_result(stdout: str) -> dict[str, object] | None:
+        """Return the last stream-json ``result`` payload, if any."""
+        last_result: dict[str, object] | None = None
+        for raw_line in (stdout or "").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict) or event.get("event") != "result":
+                continue
+            payload = event.get("result")
+            if isinstance(payload, dict):
+                last_result = payload
+        return last_result
+
+    @classmethod
+    def _antigravity_error_details(
+        cls,
+        result: dict[str, object] | None,
+        stderr: str | None,
+        stdout: str | None,
+    ) -> str:
+        if result is not None:
+            error = result.get("error")
+            if isinstance(error, str) and error.strip():
+                return cls._truncate(error.strip())
+            response = result.get("response")
+            if isinstance(response, str) and response.strip():
+                return cls._truncate(response.strip())
+        return cls._error_details(stderr, stdout)
 
     def _run(
         self, command: list[str], prompt: str, normalized_cli: str
@@ -188,17 +276,37 @@ class LocalCLIDelegator:
             return override
 
         executable = shutil.which(self._COMMANDS[cli_type])
-        if executable is None:
-            env_var = self._EXECUTABLE_ENV_VARS[cli_type]
-            raise DelegationError(
-                f"Could not find '{self._COMMANDS[cli_type]}' in PATH. "
-                f"Install it or set {env_var}."
-            )
-        return executable
+        if executable is not None:
+            return executable
+
+        if cli_type == "antigravity":
+            fallback = self._antigravity_home_binary()
+            if fallback is not None:
+                return str(fallback)
+
+        env_var = self._EXECUTABLE_ENV_VARS[cli_type]
+        raise DelegationError(
+            f"Could not find '{self._COMMANDS[cli_type]}' in PATH. "
+            f"Install it or set {env_var}."
+        )
+
+    @staticmethod
+    def _antigravity_home_binary() -> Path | None:
+        bin_dir = Path.home() / ".gemini" / "bin"
+        names = ("agy.exe", "agy") if os.name == "nt" else ("agy", "agy.exe")
+        for name in names:
+            candidate = bin_dir / name
+            if candidate.is_file():
+                return candidate
+        return None
 
     @classmethod
     def _error_details(cls, stderr: str | None, stdout: str | None) -> str:
         details = (stderr or stdout or "No additional details.").strip()
+        return cls._truncate(details)
+
+    @classmethod
+    def _truncate(cls, details: str) -> str:
         if len(details) > cls._MAX_ERROR_OUTPUT:
             return "…" + details[-cls._MAX_ERROR_OUTPUT :]
         return details

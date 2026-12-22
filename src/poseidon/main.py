@@ -114,6 +114,7 @@ _EXECUTOR_CHOICES: tuple[tuple[str, str], ...] = (
     ("Claude Code — uses your Claude subscription", "claude-code"),
     ("Codex — uses your ChatGPT subscription", "codex"),
     ("OpenCode — uses your configured provider", "opencode"),
+    ("Antigravity — uses your Google AI Pro subscription", "antigravity"),
     ("API key via LiteLLM — NVIDIA NIM, OpenAI, Anthropic...", "api"),
 )
 # MCP command group
@@ -394,6 +395,7 @@ def config_init(
             "claude-code": "your existing Claude subscription",
             "codex": "your existing ChatGPT subscription",
             "opencode": "the provider already configured in OpenCode",
+            "antigravity": "your Google AI Pro subscription",
         }[executor]
         console.print(
             f"Poseidon will call [bold]{label}[/bold], so phases run on {plan} "
@@ -805,7 +807,7 @@ def run_phase(
         str | None,
         typer.Option(
             "--executor",
-            help="Executor: api, claude-code, codex, opencode, or herdr.",
+            help="Executor: api, antigravity, claude-code, codex, opencode, or herdr.",
         ),
     ] = None,
     role: Annotated[

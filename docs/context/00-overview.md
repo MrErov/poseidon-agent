@@ -9,7 +9,7 @@
 1. `cli` — `src/poseidon/main.py` — Typer-based command-line interface with subcommands for run, status, demo, tui, doctor, config, mcp, models
 2. `orchestrator` — `src/poseidon/core.py` — PhaseRunner coordinates state machine, prompt builder, and execution engine across Keel Nav phases
 3. `config` — `src/poseidon/config_manager.py` — Role/executor/model resolution from optional config.yaml with validation
-4. `execution` — `src/poseidon/execution_engine.py`, `delegator.py`, `herdr_delegator.py` — Runs inference via LiteLLM API or delegates to local CLIs (Claude Code, Codex, OpenCode) or persistent Herdr terminals
+4. `execution` — `src/poseidon/execution_engine.py`, `delegator.py`, `herdr_delegator.py` — Runs inference via LiteLLM API or delegates to local CLIs (Claude Code, Codex, OpenCode, Antigravity) or persistent Herdr terminals
 5. `state_machine` — `src/poseidon/spec_state_machine.py` — Manages spec frontmatter, status transitions, and atomic artifact writes
 6. `prompt` — `src/poseidon/prompt_builder.py` — Builds message lists (hot memory) from cold memory, spec, context, graph context, and artifact ownership instructions
 7. `artifacts` — `src/poseidon/artifacts.py` — Validates and reads executor-owned artifacts (audit, drift, observation, spec) with frontmatter verification

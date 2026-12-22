@@ -2,7 +2,7 @@
 
 [English](../executors.md) · [Español](executors.md) · [Português](../pt/executors.md)
 
-Poseidon ejecuta fases a través de cinco executores intercambiables. Elija uno por run con `--executor`, o vincúlelo a un role en `config.yaml`.
+Poseidon ejecuta fases a través de seis executores intercambiables. Elija uno por run con `--executor`, o vincúlelo a un role en `config.yaml`.
 
 <img src="../assets/diagrams/es/executor-architecture.svg" alt="El motor de ejecución de Poseidon conectado a LiteLLM API, Claude Code, Codex, OpenCode y Herdr" width="100%">
 
@@ -12,6 +12,7 @@ Poseidon ejecuta fases a través de cinco executores intercambiables. Elija uno 
 | **Claude Code** | `--executor claude-code` | Prompt via stdin, `claude -p --output-format text`, usa su suscripción existente |
 | **Codex** | `--executor codex` | Prompt via stdin, `codex exec -`, usa su suscripción existente |
 | **OpenCode** | `--executor opencode` | Prompt via stdin, `opencode run`, `--auto` aprueba permisos |
+| **Antigravity** | `--executor antigravity [--model <model>]` | Prompt via stdin como `stream-json`, `agy --input-format stream-json --output-format stream-json`, usa su suscripción Google AI Pro; modelo opcional por role o `--model` |
 | **Herdr runtime** | `--executor herdr` | Ejecuta cualquier agent arriba dentro de un **terminal persistente**: resume de sesión, posesión de artefacto, timeouts por fase, `--resume t19` |
 
 ```bash
@@ -22,12 +23,15 @@ poseidon run --phase 1b --spec specs/US-001.md --model nvidia_nim/nemotron-3-ult
 poseidon run --phase 1b --spec specs/US-001.md --executor claude-code
 poseidon run --phase 2  --spec specs/US-001.md --executor codex
 poseidon run --phase 0  --executor opencode
+poseidon run --phase 1b --spec specs/US-001.md --executor antigravity --model gemini-4-neon-high
 
 # Herdr — un terminal que sobrevive a crashes y timeouts
 poseidon run --phase 1b --spec specs/US-001.md --executor herdr
 ```
 
-`--model` es obligatorio con `--executor api`; executores locales gestionan su propia auth. Subprocessos de fase usan `shell=False`, timeout de 300s y errores controlados; comandos de notificación usan timeout de 5s. Sobrescriba binarios con `POSEIDON_CLAUDE_CODE_BIN`, `POSEIDON_CODEX_BIN` o `POSEIDON_OPENCODE_BIN`.
+`--model` es obligatorio con `--executor api`; executores locales gestionan su propia auth. Subprocessos de fase usan `shell=False`, timeout de 300s y errores controlados; comandos de notificación usan timeout de 5s. Sobrescriba binarios con `POSEIDON_CLAUDE_CODE_BIN`, `POSEIDON_CODEX_BIN`, `POSEIDON_OPENCODE_BIN` o `POSEIDON_ANTIGRAVITY_BIN`.
+
+**Antigravity (`antigravity` / `agy`):** Poseidon resuelve `agy` desde un mapping explícito, `POSEIDON_ANTIGRAVITY_BIN`, `PATH` o `~/.gemini/bin/agy` (`agy.exe` en Windows). Los prompts se escriben en stdin como una línea NDJSON `{"event":"user","message":{"content":...}}`, así que nunca entran en argv. `agy` emite eventos NDJSON; Poseidon lee el último evento `result` y exige `status: SUCCESS` con un `response` string. Añada `--model` (o un `model` de role como `gemini-4-neon-high` o `claude-sonnet-5-5-medium`) para elegir un modelo de Antigravity; sin modelo, `agy` usa su default. No se añaden flags de aprobación: aplican los permisos nativos de Antigravity.
 
 <details>
 <summary><strong>Avanzado: Terminales persistentes Herdr</strong> — roles, timeouts, recuperación de crash</summary>
@@ -72,7 +76,7 @@ Precedencia: flags CLI → role → `phase_roles` → defaults de API. Herdr usa
 
 **Debug logging:** añada `--debug` para imprimir comando exacto enviado a `hc connect`, respuestas JSON-RPC, ID del terminal, y comando para anexar con `hc attach <id>`. Terminales debug permanecen vivos para inspección; ningún `hc kill` o `hc rm` emitido por debug mode. Logs pueden incluir contenido de prompt y respuesta, así que habilite solo para troubleshooting local.
 
-**Propiedad de artefacto:** Poseidon calcula la ruta exacta del reporte antes del lanzamiento e inyecta en el prompt para Herdr y executores CLI locales (`claude-code`, `codex`, `opencode`). El agent escribe ese archivo; Poseidon lee y valida en vez de sobrescribir con stdout. Si el agent escribió reporte inválido, Poseidon falla y deja el archivo intacto. CLIs locales caen a stdout solo cuando no escribieron artefacto alguno; Herdr requiere el reporte.
+**Propiedad de artefacto:** Poseidon calcula la ruta exacta del reporte antes del lanzamiento e inyecta en el prompt para Herdr y executores CLI locales (`claude-code`, `codex`, `opencode`, `antigravity`). El agent escribe ese archivo; Poseidon lee y valida en vez de sobrescribir con stdout. Si el agent escribió reporte inválido, Poseidon falla y deja el archivo intacto. CLIs locales caen a stdout solo cuando no escribieron artefacto alguno; Herdr requiere el reporte.
 
 **Interactivo (experimental):** el flujo TUI existente usa `terminal.send(wait: true)` con la **dirección real del terminal como caller**, cayendo a `terminal.wait` con la misma dirección. Requiere un agent que reporte status a Herdr. El TUI de OpenCode puede reportar ningún status y ningún turno, así que un agent interactivo que responde y permanece abierto no puede ser aguardado confiablemente. Use `launch: headless_in_terminal` para completación determinística.
 

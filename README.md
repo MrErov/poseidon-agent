@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="readme/assets/hero.svg" width="100%" alt="Poseidon Agent: put Claude Code, Codex or OpenCode through six phases; TDD stays blocked until an independent audit accepts the spec. Alpha v4.7.0, Python 3.10+, MIT.">
+  <img src="readme/assets/hero.svg" width="100%" alt="Poseidon Agent: put Claude Code, Codex, OpenCode or Antigravity through six phases; TDD stays blocked until an independent audit accepts the spec. Alpha v4.7.0, Python 3.10+, MIT.">
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
   </a>
 </p>
 
-**Status: Alpha (v4.7.0), under active development.** Poseidon Agent is an early-stage, self-hosted CLI for developers using Claude Code, Codex, or OpenCode. It runs those agents through six fixed phases, saves reviewable artifacts, and **blocks the TDD phase before it can call a model until the spec passes a blind audit**. Use it when you want a review trail for agent-written code; it is not a hosted service, a sandbox, or a replacement for your coding agent.
+**Status: Alpha (v4.7.0), under active development.** Poseidon Agent is an early-stage, self-hosted CLI for developers using Claude Code, Codex, OpenCode, or Antigravity. It runs those agents through six fixed phases, saves reviewable artifacts, and **blocks the TDD phase before it can call a model until the spec passes a blind audit**. Use it when you want a review trail for agent-written code; it is not a hosted service, a sandbox, or a replacement for your coding agent.
 
 ## See the gate work
 
@@ -47,7 +47,7 @@ $ poseidon demo
 
 ## Quickstart
 
-Requires **Python 3.10+** and either a local coding CLI (Claude Code, Codex, or OpenCode) or LiteLLM provider credentials. Poseidon is **not on PyPI yet**; install from Git or download a standalone binary from [Releases](https://github.com/MrErov/poseidon-agent/releases/latest).
+Requires **Python 3.10+** and either a local coding CLI (Claude Code, Codex, OpenCode, or Antigravity) or LiteLLM provider credentials. Poseidon is **not on PyPI yet**; install from Git or download a standalone binary from [Releases](https://github.com/MrErov/poseidon-agent/releases/latest).
 
 ```bash
 # 1. Install from Git with the API extra used by the generated default config
@@ -65,7 +65,7 @@ poseidon doctor
 
 `poseidon provision apply --apply` writes `config.yaml`, `opencode.json`, and `.meta-skills/` into the current project. The generated `config.yaml` uses the `api` executor, which is why step 1 installs the `api` extra. If you only use a local CLI, install without `[api]` and pick that executor with `poseidon config init` in a real terminal; you can also pass `--executor` to a single run. Preview first with `poseidon provision plan`, or omit `--apply` for a dry run. `poseidon doctor` checks the prerequisites of the configured executor. Continue with the [Quickstart guide](docs/quickstart.md) and [Installation](docs/installation.md).
 
-**Credentials:** Local executors (`claude-code`, `codex`, `opencode`) use the CLI's existing login or provider configuration, so Poseidon does not ask for its own key on that path. The `api` executor calls LiteLLM providers instead, so it needs the optional `api` extra and a provider key in `.env` (for example `NVIDIA_NIM_API_KEY`); pass `--model` to override the configured route. See [Executors](docs/executors.md).
+**Credentials:** Local executors (`claude-code`, `codex`, `opencode`, `antigravity`) use the CLI's existing login or provider configuration, so Poseidon does not ask for its own key on that path. `antigravity` shells out to `agy` (resolved from `PATH`, `~/.gemini/bin/agy(.exe)`, or `POSEIDON_ANTIGRAVITY_BIN`) and uses your Google AI Pro subscription. The `api` executor calls LiteLLM providers instead, so it needs the optional `api` extra and a provider key in `.env` (for example `NVIDIA_NIM_API_KEY`); pass `--model` to override the configured route. See [Executors](docs/executors.md).
 
 No Python? Standalone Windows, Linux, and macOS binaries are available on [Releases](https://github.com/MrErov/poseidon-agent/releases/latest).
 
@@ -94,7 +94,7 @@ Before Phase 2 sends any prompt to a model, the state machine requires spec stat
 - **Frontmatter verdicts and atomic artifacts.** Specs plus audit, TDD, observation, and drift reports are written under `specs/` atomically. Verdicts are parsed from YAML frontmatter, not stdout. Phase 0 does not create a `specs/` artifact.
 - **Opt-in write-scope and TDD evidence checks.** `scope_gate` (`off|observe|enforce`, default `off`) snapshots the workspace around a phase and can block out-of-scope changes; `evidence_mode` (`off|warn|enforce`, default `off`) can run a declared test command and record verifiable TDD evidence. Both are opt-in and leave existing configs unchanged.
 - **Fresh prompt memory per phase.** Each run builds a new message list, and the blind audit runs with no prior chat history. This is context isolation, not an operating-system sandbox.
-- **Five executor backends with different prerequisites.** `claude-code` uses the local `claude` CLI; `codex` uses `codex`; `opencode` uses `opencode`; `api` calls LiteLLM and needs the optional `api` extra plus provider credentials; `herdr` runs agents in persistent Herdr terminals and requires `hc`. See [Executors](docs/executors.md).
+- **Six executor backends with different prerequisites.** `claude-code` uses the local `claude` CLI; `codex` uses `codex`; `opencode` uses `opencode`; `antigravity` uses `agy` with `stream-json` and your Google AI Pro subscription; `api` calls LiteLLM and needs the optional `api` extra plus provider credentials; `herdr` runs agents in persistent Herdr terminals and requires `hc`. See [Executors](docs/executors.md).
 - **Opt-in observability and policies.** JSONL logs, OTLP traces/metrics, and terminal alerts are optional. Policies default to `policy_mode: observe` (advisory); `policy_mode: enforce` can block matching deny rules. Export is best-effort and never changes a phase result.
 - **Same engine in the terminal.** `poseidon tui` opens the Textual interface, and an optional workspace mirror can export artifacts to ICM or Obsidian.
 
@@ -116,7 +116,7 @@ For a deeper tour, see the [architecture guide](docs/architecture.md), [observab
 - [Quickstart](docs/quickstart.md) — first run, demo, gate checks, credentials
 - [Installation](docs/installation.md) — requirements, source install, standalone binaries
 - [Usage](docs/usage.md) — CLI commands, wizard, TUI, resume
-- [Executors](docs/executors.md) — five backends, Herdr, troubleshooting
+- [Executors](docs/executors.md) — six backends, Herdr, troubleshooting
 - [Observability](docs/observability.md) — JSONL logs, OTLP, policies, alerts
 - [Workspace mirror](docs/workspace.md) — optional ICM / Obsidian export
 - [Architecture](docs/architecture.md) — phases, memory model, artifacts, state machine

@@ -15,20 +15,23 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-LOCAL_EXECUTORS = {"claude-code", "codex", "opencode"}
+LOCAL_EXECUTORS = {"antigravity", "claude-code", "codex", "opencode"}
 EXECUTOR_LABELS = {
     "api": "LiteLLM API",
+    "antigravity": "Antigravity",
     "claude-code": "Claude Code",
     "codex": "Codex",
     "opencode": "OpenCode",
     "herdr": "Herdr",
 }
 LOCAL_EXECUTOR_BINARIES = {
+    "antigravity": "agy",
     "claude-code": "claude",
     "codex": "codex",
     "opencode": "opencode",
 }
 LOCAL_EXECUTOR_ENV_VARS = {
+    "antigravity": "POSEIDON_ANTIGRAVITY_BIN",
     "claude-code": "POSEIDON_CLAUDE_CODE_BIN",
     "codex": "POSEIDON_CODEX_BIN",
     "opencode": "POSEIDON_OPENCODE_BIN",
@@ -98,14 +101,30 @@ def _executor_checks(
                 DoctorCheck(f"{label} CLI", "pass", f"Found at {executable}")
             )
         else:
-            checks.append(
-                DoctorCheck(
-                    f"{label} CLI",
-                    "fail",
-                    f"'{binary}' not found in PATH. Install it or set {env_var}.",
+            fallback = _antigravity_home_binary() if binary == "agy" else None
+            if fallback is not None:
+                checks.append(
+                    DoctorCheck(f"{label} CLI", "pass", f"Found at {fallback}")
                 )
-            )
+            else:
+                checks.append(
+                    DoctorCheck(
+                        f"{label} CLI",
+                        "fail",
+                        f"'{binary}' not found in PATH. Install it or set {env_var}.",
+                    )
+                )
     return checks
+
+
+def _antigravity_home_binary() -> Path | None:
+    bin_dir = Path.home() / ".gemini" / "bin"
+    names = ("agy.exe", "agy") if os.name == "nt" else ("agy", "agy.exe")
+    for name in names:
+        candidate = bin_dir / name
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def _api_check(executors: Collection[str]) -> list[DoctorCheck]:

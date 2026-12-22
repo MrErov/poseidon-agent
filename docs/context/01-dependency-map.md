@@ -17,7 +17,7 @@
 ## External services
 - LiteLLM — LLM API abstraction for `api` executor — configured via `model` CLI arg or `config.yaml` model_routing
 - Herdr-core (`hc` CLI) — Persistent agent delegation for `herdr` executor — configured via `config.yaml` herdr section
-- Local CLIs (Claude Code, Codex, OpenCode) — Local subscription executors — PATH or `POSEIDON_*_BIN` env vars
+- Local CLIs (Claude Code, Codex, OpenCode, Antigravity) — Local subscription executors — PATH/`~/.gemini/bin/agy(.exe)` or `POSEIDON_*_BIN` env vars
 - Graphify MCP — Optional code graph context for spec/goldfish phases — `GRAPHIFY_MCP_URL` + `GRAPHIFY_MCP_TOKEN` env vars (opt-in; both required)
 - Kubernetes — Consumes `/health` endpoint (fixture in `examples/health_api/`)
 - OpenTelemetry Collector / Prometheus / Grafana — Optional OTLP metrics pipeline and dashboard (US-005), configured by `POSEIDON_OTLP_METRICS_ENDPOINT`; local example in `examples/observability/`
