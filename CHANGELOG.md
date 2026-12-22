@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+- **Single state owner and unified artifact validation (US-028)**: Poseidon owns spec lifecycle transitions; bundled skills and prompts no longer instruct agents to write spec metadata, and phase artifacts pass one strict validator before saving or transitioning.
+- **Opt-in write scope gate (US-029)**: `poseidon run --scope-gate MODE` (`off|observe|enforce`, default `off`) snapshots the workspace before execution and detects out-of-scope changes afterwards; `enforce` blocks the run and writes a rollback-compatible report.
+- **Verifiable TDD evidence (US-030)**: config `evidence_mode` (`off|warn|enforce`, default `off`) can run a declared test command, validate cited test paths and record JSON evidence linked from the run manifest; `--allow-unverified-tdd --approved-by NAME` records an explicit override.
+
+### Changed
+- **Documentation**: architecture and state-machine docs now match the current Phase 2 artifact, lifecycle transitions and gate statuses.
+
 ## [4.7.0] - 2026-12-17
 
 ### Added

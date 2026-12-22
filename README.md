@@ -92,6 +92,7 @@ Before Phase 2 sends any prompt to a model, the state machine requires spec stat
 **What the engine enforces**
 
 - **Frontmatter verdicts and atomic artifacts.** Specs plus audit, TDD, observation, and drift reports are written under `specs/` atomically. Verdicts are parsed from YAML frontmatter, not stdout. Phase 0 does not create a `specs/` artifact.
+- **Opt-in write-scope and TDD evidence checks.** `scope_gate` (`off|observe|enforce`, default `off`) snapshots the workspace around a phase and can block out-of-scope changes; `evidence_mode` (`off|warn|enforce`, default `off`) can run a declared test command and record verifiable TDD evidence. Both are opt-in and leave existing configs unchanged.
 - **Fresh prompt memory per phase.** Each run builds a new message list, and the blind audit runs with no prior chat history. This is context isolation, not an operating-system sandbox.
 - **Five executor backends with different prerequisites.** `claude-code` uses the local `claude` CLI; `codex` uses `codex`; `opencode` uses `opencode`; `api` calls LiteLLM and needs the optional `api` extra plus provider credentials; `herdr` runs agents in persistent Herdr terminals and requires `hc`. See [Executors](docs/executors.md).
 - **Opt-in observability and policies.** JSONL logs, OTLP traces/metrics, and terminal alerts are optional. Policies default to `policy_mode: observe` (advisory); `policy_mode: enforce` can block matching deny rules. Export is best-effort and never changes a phase result.

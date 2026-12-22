@@ -5,7 +5,7 @@ SpecStateMachine manages specification frontmatter, enforces valid state transit
 
 ## Responsibilities
 - Read spec status from YAML frontmatter (`status` field)
-- Validate gate: block TDD phase unless spec status is `audited` or `approved`
+- Validate gate: block TDD phase unless spec status is `audited`, `approved`, or `implemented` (re-entry)
 - Perform atomic state transitions per `VALID_TRANSITIONS` map
 - Update frontmatter fields (`status`, `goldfish_audit`, `drift_report`) preserving comments and formatting
 - Atomic write via temp file + `os.replace`

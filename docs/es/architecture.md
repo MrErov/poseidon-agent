@@ -56,7 +56,7 @@ También puede proveer el nombre exacto del archivo, con o sin `.md`. Si la fase
 |-------|----------------|
 | `1a` | `specs/<nombre>.spec.md` |
 | `1b` | `specs/<nombre>.audit.<N>.md` |
-| `2` | Solo consola |
+| `2` | `specs/<nombre>.tdd.<N>.md` (más `specs/<nombre>.tdd.<N>.evidence.json` si `evidence_mode` está activo) |
 | `3` | `specs/<nombre>.observation.md` |
 | `4` | `specs/<nombre>.drift.<N>.md` |
 
@@ -64,7 +64,7 @@ Escrituras son atómicas (temp file + `os.replace`). Veredictos vienen solo del 
 
 ### Máquina de estados de la spec
 
-Transiciones válidas: `draft → audited → {approved, observed} → certified`. Saltos ilegales levantan `IllegalTransitionError`. Fase 2 requiere `audited` o `approved` antes de cualquier llamada de inferencia.
+Transiciones válidas: `draft → audited`; `audited → {approved, implemented, observed}`; `approved → {implemented, observed, certified}`; `implemented → {observed, certified}`; `observed → certified`. Saltos ilegales levantan `IllegalTransitionError`. Fase 2 requiere `audited`, `approved` o `implemented` (reingreso) antes de cualquier llamada de inferencia.
 
 ## Notas internas de arquitectura
 

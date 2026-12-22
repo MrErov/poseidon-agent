@@ -56,7 +56,7 @@ You can also provide the exact filename, with or without `.md`. If the phase doe
 |-------|----------------|
 | `1a` | `specs/<name>.spec.md` |
 | `1b` | `specs/<name>.audit.<N>.md` |
-| `2` | Console only |
+| `2` | `specs/<name>.tdd.<N>.md` (plus `specs/<name>.tdd.<N>.evidence.json` when `evidence_mode` is enabled) |
 | `3` | `specs/<name>.observation.md` |
 | `4` | `specs/<name>.drift.<N>.md` |
 
@@ -64,7 +64,7 @@ Writes are atomic (temp file + `os.replace`). Verdicts come only from the report
 
 ### Spec state machine
 
-Valid transitions: `draft → audited → {approved, observed} → certified`. Illegal jumps raise `IllegalTransitionError`. Phase 2 requires `audited` or `approved` before any inference call.
+Valid transitions: `draft → audited`; `audited → {approved, implemented, observed}`; `approved → {implemented, observed, certified}`; `implemented → {observed, certified}`; `observed → certified`. Illegal jumps raise `IllegalTransitionError`. Phase 2 requires `audited`, `approved`, or `implemented` (re-entry) before any inference call.
 
 ## Internal architecture notes
 
