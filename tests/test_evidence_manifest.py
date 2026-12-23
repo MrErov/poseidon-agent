@@ -20,6 +20,7 @@ from poseidon.evidence import (
     build_run_manifest,
     hash_event_chain,
     hash_file,
+    historical_changes,
     verify_run_manifest,
     write_run_manifest,
 )
@@ -661,3 +662,173 @@ def test_t10_event_chain_snapshot_matches_journal_and_resets(
     monkeypatch.delenv("POSEIDON_LOG_JSON")
     utils.log_event("phase_start", phase="1b")
     assert utils.event_chain_snapshot() == (0, _ZEROS)
+
+
+# US-036: manifest path confinement in verify_run_manifest and historical_changes
+@pytest.mark.parametrize(
+    ("name", "field"),
+    [
+        ("spec", "spec_path"),
+        ("config", "config_path"),
+        ("artifact", "artifact_path"),
+        ("tdd_evidence", "tdd_evidence_path"),
+    ],
+)
+@pytest.mark.parametrize(
+    "unsafe_path",
+    [
+        "/etc/passwd",
+        "C:/Windows/win.ini",
+        "specs\\bad.md",
+        "specs//bad.md",
+        "specs/./bad.md",
+        "../outside.md",
+        "specs/../outside.md",
+        "specs/bad\x00.md",
+        "",
+    ],
+)
+@pytest.mark.parametrize("historical", [False, True])
+def test_us036_verify_run_manifest_rejects_unsafe_paths(
+    tmp_path: Path,
+    name: str,
+    field: str,
+    unsafe_path: str,
+    historical: bool,
+) -> None:
+    manifest = _manifest(
+        spec_path=None,
+        spec_input_hash=None,
+        spec_hash=None,
+        config_path=None,
+        config_hash=None,
+        artifact_path=None,
+        artifact_hash=None,
+        tdd_evidence_path=None,
+        tdd_evidence_hash=None,
+    )
+    manifest[field] = unsafe_path
+    manifest[f"{name}_hash"] = "a" * 64
+    with (
+        patch("poseidon.evidence.hash_file", side_effect=AssertionError("must not hash")),
+        patch.object(Path, "is_file", side_effect=AssertionError("must not stat target")),
+    ):
+        problems = verify_run_manifest(manifest, root=tmp_path, historical=historical)
+    assert f"invalid manifest: unsafe path: {name}" in problems
+
+
+@pytest.mark.parametrize("name", ["spec", "config", "artifact", "tdd_evidence"])
+@pytest.mark.parametrize("historical", [False, True])
+def test_us036_verify_run_manifest_rejects_symlink_escape(
+    tmp_path: Path, name: str, historical: bool
+) -> None:
+    root = tmp_path / "root"
+    outside = tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    secret = outside / "target.md"
+    secret.write_text("outside\n", encoding="utf-8")
+    link = root / "specs" / f"{name}.md"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        link.symlink_to(secret)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are not available on this platform")
+
+    manifest = _manifest(
+        spec_path=None,
+        spec_input_hash=None,
+        spec_hash=None,
+        config_path=None,
+        config_hash=None,
+        artifact_path=None,
+        artifact_hash=None,
+        tdd_evidence_path=None,
+        tdd_evidence_hash=None,
+    )
+    manifest[f"{name}_path"] = f"specs/{name}.md"
+    manifest[f"{name}_hash"] = _sha(b"outside\n")
+    with (
+        patch("poseidon.evidence.hash_file", side_effect=AssertionError("must not hash")),
+        patch.object(Path, "is_file", side_effect=AssertionError("must not stat target")),
+    ):
+        problems = verify_run_manifest(manifest, root=root, historical=historical)
+    assert f"invalid manifest: unsafe path: {name}" in problems
+
+
+def test_us036_historical_changes_skips_unsafe_and_keeps_valid_order(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "root"
+    outside = tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    spec = root / "specs" / "s.md"
+    artifact = root / "specs" / "a.md"
+    spec.parent.mkdir(parents=True, exist_ok=True)
+    spec.write_text("new spec\n", encoding="utf-8")
+    artifact.write_text("new artifact\n", encoding="utf-8")
+
+    # Multi-field valid order preserved while unsafe paths are skipped without is_file/hash_file
+    manifest = {
+        "spec_path": "specs/s.md",
+        "spec_hash": "0" * 64,
+        "config_path": "../escape.yaml",
+        "config_hash": "0" * 64,
+        "artifact_path": "specs/a.md",
+        "artifact_hash": "0" * 64,
+        "tdd_evidence_path": "specs//bad.json",
+        "tdd_evidence_hash": "0" * 64,
+    }
+    real_is_file = Path.is_file
+    checked: list[Path] = []
+
+    def spy_is_file(self: Path) -> bool:
+        checked.append(self)
+        return real_is_file(self)
+
+    with patch.object(Path, "is_file", spy_is_file):
+        assert historical_changes(manifest, root=root) == ["spec", "artifact"]
+    assert set(checked) == {spec.resolve(), artifact.resolve()}
+
+    # Root resolve OS error returns [] without raising
+    with patch.object(Path, "resolve", side_effect=OSError("bad root")):
+        assert historical_changes(manifest, root=root) == []
+
+    # Symlink escape is skipped when OS permits symlinks
+    secret = outside / "secret.yaml"
+    secret.write_text("secret\n", encoding="utf-8")
+    link = root / "config.yaml"
+    try:
+        link.symlink_to(secret)
+    except (OSError, NotImplementedError):
+        return
+    symlink_manifest = {
+        "config_path": "config.yaml",
+        "config_hash": "0" * 64,
+    }
+    with (
+        patch("poseidon.evidence.hash_file", side_effect=AssertionError("must not hash")),
+        patch.object(Path, "is_file", side_effect=AssertionError("must not stat target")),
+    ):
+        assert historical_changes(symlink_manifest, root=root) == []
+
+
+def test_us036_hash_file_follows_symlink_to_regular_file(tmp_path: Path) -> None:
+    target = tmp_path / "regular.txt"
+    target.write_bytes(b"us-036 symlink content")
+    link = tmp_path / "symlink.txt"
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are not available on this platform")
+    assert hash_file(link) == _sha(b"us-036 symlink content")
+
+
+def test_us036_verify_run_manifest_handles_root_resolve_error(
+    tmp_path: Path,
+) -> None:
+    manifest = _manifest()
+    with patch.object(Path, "resolve", side_effect=OSError("bad root")):
+        problems = verify_run_manifest(manifest, root=tmp_path)
+    assert problems == ["invalid manifest: unexpected error: bad root"]

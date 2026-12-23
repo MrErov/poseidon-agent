@@ -605,10 +605,7 @@ def test_gatekeeper_allows_audited_spec_with_alias(
 def test_illegal_state_transition_draft_to_certified_raises(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Intentar certificar un spec en draft (saltando audited/approved)
-    lanza IllegalTransitionError."""
-    from poseidon.core import IllegalTransitionError
-
+    """US-034: drift en draft se bloquea con GateError antes de llamar al modelo."""
     _, spec_file = _write_inputs(tmp_path, phase="4")
     spec_file.write_text("---\nstatus: draft\n---\n# Spec", encoding="utf-8")
     specs_dir = tmp_path / "specs"
@@ -616,13 +613,25 @@ def test_illegal_state_transition_draft_to_certified_raises(
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
 
-    # Reporte con verdict que intentaría certificar
-    with patch(
-        "poseidon.core.litellm.completion",
-        return_value=_response("---\neffective_verdict: no-drift\n---\n"),
-    ):
-        with pytest.raises(IllegalTransitionError) as exc_info:
+    with patch("poseidon.core.litellm.completion") as completion:
+        with pytest.raises(GateError) as exc_info:
             runner.run("drift", str(spec_file), "modelo")
+
+    completion.assert_not_called()
+    assert "draft" in str(exc_info.value).lower()
+
+
+def test_direct_state_transition_draft_to_certified_raises_illegal(
+    tmp_path: Path,
+) -> None:
+    """SpecStateMachine.transition sigue bloqueando draft -> certified."""
+    from poseidon.core import IllegalTransitionError
+    from poseidon.types import SpecStatus
+
+    spec_file = tmp_path / "spec.md"
+    spec_file.write_text("---\nstatus: draft\n---\n# Spec", encoding="utf-8")
+    with pytest.raises(IllegalTransitionError) as exc_info:
+        SpecStateMachine().transition(spec_file, SpecStatus.CERTIFIED)
 
     assert "draft" in str(exc_info.value).lower()
     assert "certified" in str(exc_info.value).lower()
@@ -846,7 +855,21 @@ def test_odd_phase_saves_observation_artifact(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, spec_file = _write_inputs(tmp_path, phase="3")
-    spec_file.write_text("---\nstatus: approved\n---\n# Spec", encoding="utf-8")
+    spec_file.write_text(
+        "---\n"
+        "us_id: US-001\n"
+        "spec_version: 0.3.0\n"
+        "status: approved\n"
+        "goldfish_audit: specs/US-001.audit.1.md\n"
+        "---\n# Spec",
+        encoding="utf-8",
+    )
+    write_audit_report(
+        tmp_path / "specs" / "US-001.audit.1.md",
+        spec_id="US-001",
+        spec_version="0.3.0",
+        audit_round=1,
+    )
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
 
@@ -865,7 +888,21 @@ def test_odd_approved_report_updates_spec_to_observed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, spec_file = _write_inputs(tmp_path, phase="odd")
-    spec_file.write_text("---\nstatus: approved\n---\n# Spec", encoding="utf-8")
+    spec_file.write_text(
+        "---\n"
+        "us_id: US-001\n"
+        "spec_version: 0.3.0\n"
+        "status: approved\n"
+        "goldfish_audit: specs/US-001.audit.1.md\n"
+        "---\n# Spec",
+        encoding="utf-8",
+    )
+    write_audit_report(
+        tmp_path / "specs" / "US-001.audit.1.md",
+        spec_id="US-001",
+        spec_version="0.3.0",
+        audit_round=1,
+    )
     runner = _runner(tmp_path, monkeypatch, StringIO())
 
     with patch(
@@ -883,11 +920,23 @@ def test_drift_certifies_spec_and_increments_round(
 ) -> None:
     _, spec_file = _write_inputs(tmp_path, phase="4")
     spec_file.write_text(
-        "---\nstatus: observed\ndrift_report: pending\n---\n# Spec",
+        "---\n"
+        "us_id: US-001\n"
+        "spec_version: 0.3.0\n"
+        "status: observed\n"
+        "goldfish_audit: specs/US-001.audit.1.md\n"
+        "drift_report: pending\n"
+        "---\n# Spec",
         encoding="utf-8",
     )
     specs_dir = tmp_path / "specs"
     specs_dir.mkdir()
+    write_audit_report(
+        specs_dir / "US-001.audit.1.md",
+        spec_id="US-001",
+        spec_version="0.3.0",
+        audit_round=1,
+    )
     (specs_dir / "spec.drift.1.md").write_text("Ronda anterior", encoding="utf-8")
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
@@ -910,8 +959,22 @@ def test_drifted_verdict_keeps_spec_unchanged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, spec_file = _write_inputs(tmp_path, phase="drift")
-    original = "---\nstatus: observed\ndrift_report: pending\n---\n# Spec"
+    original = (
+        "---\n"
+        "us_id: US-001\n"
+        "spec_version: 0.3.0\n"
+        "status: observed\n"
+        "goldfish_audit: specs/US-001.audit.1.md\n"
+        "drift_report: pending\n"
+        "---\n# Spec"
+    )
     spec_file.write_text(original, encoding="utf-8")
+    write_audit_report(
+        tmp_path / "specs" / "US-001.audit.1.md",
+        spec_id="US-001",
+        spec_version="0.3.0",
+        audit_round=1,
+    )
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
 
@@ -1051,8 +1114,20 @@ def test_drift_certifies_implemented_spec(
 ) -> None:
     _, spec_file = _write_inputs(tmp_path, phase="4", spec_name="specs/US-002.spec.md")
     spec_file.write_text(
-        "---\nstatus: implemented\ndrift_report: pending\n---\n# US-002\n",
+        "---\n"
+        "us_id: US-002\n"
+        "spec_version: 0.3.0\n"
+        "status: implemented\n"
+        "goldfish_audit: specs/US-002.audit.1.md\n"
+        "drift_report: pending\n"
+        "---\n# US-002\n",
         encoding="utf-8",
+    )
+    write_audit_report(
+        spec_file.parent / "US-002.audit.1.md",
+        spec_id="US-002",
+        spec_version="0.3.0",
+        audit_round=1,
     )
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
@@ -1074,8 +1149,20 @@ def test_drift_certifies_when_agent_already_applied_certified(
 ) -> None:
     _, spec_file = _write_inputs(tmp_path, phase="4", spec_name="specs/US-002.spec.md")
     spec_file.write_text(
-        "---\nstatus: implemented\ndrift_report: pending\n---\n# US-002\n",
+        "---\n"
+        "us_id: US-002\n"
+        "spec_version: 0.3.0\n"
+        "status: implemented\n"
+        "goldfish_audit: specs/US-002.audit.1.md\n"
+        "drift_report: pending\n"
+        "---\n# US-002\n",
         encoding="utf-8",
+    )
+    write_audit_report(
+        spec_file.parent / "US-002.audit.1.md",
+        spec_id="US-002",
+        spec_version="0.3.0",
+        audit_round=1,
     )
     output = StringIO()
     runner = _runner(tmp_path, monkeypatch, output)
@@ -1101,7 +1188,19 @@ def test_odd_approved_after_implemented_updates_spec_to_observed(
 ) -> None:
     _, spec_file = _write_inputs(tmp_path, phase="odd", spec_name="specs/US-002.spec.md")
     spec_file.write_text(
-        "---\nstatus: implemented\n---\n# US-002\n", encoding="utf-8"
+        "---\n"
+        "us_id: US-002\n"
+        "spec_version: 0.3.0\n"
+        "status: implemented\n"
+        "goldfish_audit: specs/US-002.audit.1.md\n"
+        "---\n# US-002\n",
+        encoding="utf-8",
+    )
+    write_audit_report(
+        spec_file.parent / "US-002.audit.1.md",
+        spec_id="US-002",
+        spec_version="0.3.0",
+        audit_round=1,
     )
     runner = _runner(tmp_path, monkeypatch, StringIO())
 

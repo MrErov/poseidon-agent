@@ -380,6 +380,34 @@ def _structural_problem(manifest: Any) -> str | None:
     return None
 
 
+def _safe_relative_posix(value: str) -> Path | None:
+    if (
+        not value
+        or "\x00" in value
+        or "\\" in value
+        or value.startswith("/")
+        or _DRIVE_RE.match(value) is not None
+    ):
+        return None
+    segments = value.split("/")
+    if any(segment in {"", ".", ".."} for segment in segments):
+        return None
+    return Path(*segments)
+
+
+def _resolve_confined(base_resolved: Path, value: str) -> Path | None:
+    rel = _safe_relative_posix(value)
+    if rel is None:
+        return None
+    try:
+        resolved = (base_resolved / rel).resolve()
+        if not resolved.is_relative_to(base_resolved):
+            return None
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return resolved
+
+
 def verify_run_manifest(
     manifest: dict[str, Any],
     *,
@@ -389,8 +417,9 @@ def verify_run_manifest(
 ) -> list[str]:
     """Return content problems for a manifest; never raises.
 
-    ``historical=True`` omits only the three content ``hash mismatch``
-    results for spec/config/artifact; every other problem is unchanged.
+    ``historical=True`` omits only the four content ``hash mismatch``
+    results for spec/config/artifact/tdd_evidence; every other problem is
+    unchanged.
     """
     try:
         problem = _structural_problem(manifest)
@@ -401,13 +430,16 @@ def verify_run_manifest(
             return [override_problem]
 
         problems: list[str] = []
-        base = Path(root)
+        base_resolved = Path(root).resolve()
         for name in ("spec", "config", "artifact", "tdd_evidence"):
             path = manifest.get(f"{name}_path")
             expected = manifest.get(f"{name}_hash")
             if path is None:
                 continue
-            file_path = base / path
+            file_path = _resolve_confined(base_resolved, path)
+            if file_path is None:
+                problems.append(f"invalid manifest: unsafe path: {name}")
+                continue
             if not file_path.is_file():
                 problems.append(f"missing file: {path}")
                 continue
@@ -441,7 +473,7 @@ def historical_changes(
     try:
         if not isinstance(manifest, dict):
             return []
-        base = Path(root)
+        base_resolved = Path(root).resolve()
         changed: list[str] = []
         for name in ("spec", "config", "artifact", "tdd_evidence"):
             path = manifest.get(f"{name}_path")
@@ -450,8 +482,8 @@ def historical_changes(
                 continue
             if not isinstance(expected, str) or not _HEX64_RE.fullmatch(expected):
                 continue
-            file_path = base / path
-            if not file_path.is_file():
+            file_path = _resolve_confined(base_resolved, path)
+            if file_path is None or not file_path.is_file():
                 continue
             if hash_file(file_path) != expected:
                 changed.append(name)

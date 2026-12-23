@@ -18,14 +18,6 @@ test_command: ""
 
 # SPEC: `<US-ID>` — <short User Story title>
 
-> **How to use this template:** fill in only the sections marked as mandatory
-> (`[M]`). Sections marked as optional (`[O]`) are deleted if they do not
-> apply. Do not add new sections. Do not exceed the per-section line limits.
-> If a mandatory section cannot be filled, it is a signal that the User Story
-> is not ready: stop and return it to the Navigator.
-
----
-
 ## 1. [M] User Story
 
 **As a** `<role>`,
@@ -35,11 +27,7 @@ test_command: ""
 **Bounded context:** `<context-name>` (reference: `docs/context/<name>.md`)
 
 **Explicit out of scope:**
-- <what does NOT belong to this story, to prevent scope creep>
-
-> Limit: 10 lines. If you need more, the story is too big: split it.
-
----
+- <what does NOT belong to this story>
 
 ## 2. [M] Acceptance Criteria
 
@@ -49,17 +37,7 @@ test_command: ""
 | AC-2 | ... | ... | ... |
 | AC-3 | ... | ... | ... |
 
-> Limit: 3–7 criteria. Every criterion must be **verifiable by a test**.
-> If a criterion cannot be translated into a test, it is not a criterion:
-> it is an aspiration. Rewrite it or delete it.
-
----
-
 ## 3. [M] Interface Contracts
-
-> Only if the story exposes or consumes an interface (API, public function,
-> event, UI component). If not applicable, write "N/A — internal story" and
-> move to Section 4.
 
 ### 3.1 Input contract
 
@@ -67,32 +45,11 @@ test_command: ""
 <VERB> <path/signature>
 ```
 
-Payload / parameters:
-
-```
-<field>: <type> — <validation>
-```
-
-Responses:
-
-```
-2xx: <shape>
-4xx: <shape>
-```
-
 ### 3.2 Output contract / side effects
 
-- <what is persisted, what is emitted, what is notified>
-
-> Limit: 15 lines. If the contract needs more, the story is mixing too many
-> responsibilities. Split it.
-
----
+- <what is persisted, emitted, or returned>
 
 ## 4. [M] Test Plan (TDD seed)
-
-> This section is the **scope contract** for Phase 2. The AI will not write
-> code that is not covered here.
 
 | Test ID | Covered AC | Type | Short description |
 |---------|------------|------|-------------------|
@@ -102,28 +59,15 @@ Responses:
 
 **Expected initial state:** all **RED** (`FAIL`).
 
-> Limit: 5–10 tests. If you need more, the story is too big.
-
----
-
 ## 5. [O] Dependencies and Risks
 
-- **Depends on:** <other stories, contexts, external services>
-- **Main risk:** <what could make this story fail>
+- **Depends on:** <other stories or contexts>
+- **Main risk:** <what could fail>
 - **Mitigation:** <how that risk is reduced>
-
-> If not applicable, delete this entire section.
-
----
 
 ## 6. [O] Observation Notes (ODD)
 
-> Only for stories with a visual component or runtime-observable behavior.
-> Filled in Phase 3, not Phase 1.
-
-- <what the Navigator must observe to validate the vertical slice>
-
----
+- <what the Navigator observes to validate the vertical slice>
 
 ## 7. [M] Exit Gate (self-check before Goldfish Audit)
 
@@ -132,10 +76,17 @@ Responses:
 | G1 | User Story in As-a/I-want/So-that format | [ ] |
 | G2 | Explicit out-of-scope list declared | [ ] |
 | G3 | 3–7 verifiable acceptance criteria | [ ] |
-| G4 | Every AC has at least one test in the plan | [ ] |
-| G5 | Interface contracts complete or "N/A" justified | [ ] |
-| G6 | Total length ≤ 120 lines | [ ] |
+| G4 | Every AC has at least one test in Section 4 | [ ] |
+| G5 | Interface contracts complete or N/A justified | [ ] |
+| G6 | Total length <= 120 lines | [ ] |
 | G7 | No sections added outside this template | [ ] |
 
-**If any gate fails, the spec is NOT sent to Goldfish Audit.**
-Return to the Navigator with the failing gate and the reason.
+## 8. [M] Traceability Metadata
+
+- `us_id`: <US-ID>
+- `spec_version`: 0.1.0
+- `created_by`: 01-sdd-spec-writer
+- `created_at`: <YYYY-MM-DD>
+- `status`: draft
+- `goldfish_audit`: pending
+- `drift_report`: pending

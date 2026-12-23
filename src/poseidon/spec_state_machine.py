@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import tempfile
 from datetime import date
 from pathlib import Path
 from typing import Any, NoReturn
@@ -27,8 +28,11 @@ from poseidon.types import (
 from poseidon.types import (
     VALID_TRANSITIONS as _VALID_TRANSITIONS,
 )
+from poseidon.utils import get_working_dir
 
-_EVIDENCE_REQUIRED_STATUSES = frozenset({"audited", "approved", "implemented"})
+_EVIDENCE_REQUIRED_STATUSES = frozenset(
+    {"audited", "approved", "implemented", "observed"}
+)
 _DRIVE_PREFIX_PATTERN = re.compile(r"^[A-Za-z]:")
 _EVIDENCE_AUDIT_FILENAME_PATTERN = re.compile(r"^.+\.audit\.\d+\.md$")
 
@@ -178,7 +182,7 @@ class SpecStateMachine:
             )
         if current.value in _EVIDENCE_REQUIRED_STATUSES:
             verify_audit_evidence(
-                Path(spec_path), root=Path.cwd(), today=date.today()
+                Path(spec_path), root=get_working_dir(), today=date.today()
             )
         return current
 
@@ -212,6 +216,12 @@ class SpecStateMachine:
             updated = self._set_frontmatter_field(
                 specification, "status", SpecStatus.AUDITED.value
             )
+            if current != SpecStatus.DRAFT and report_field != "drift_report":
+                existing_drift = self._get_top_level_field(updated, "drift_report")
+                if existing_drift is not None and existing_drift.lower() != "pending":
+                    updated = self._set_frontmatter_field(
+                        updated, "drift_report", "pending"
+                    )
         else:
             updated = self._set_frontmatter_field(
                 specification, "status", target_status.value, only_if=current.value
@@ -225,15 +235,31 @@ class SpecStateMachine:
         self._atomic_write(spec_path, updated)
 
     def _atomic_write(self, path: Path, content: str) -> None:
-        """Write atomically: temp file + os.replace."""
+        """Write atomically: unique temp file in destination dir + os.replace."""
+        temp_path: Path | None = None
         try:
-            temp_path = path.with_suffix(path.suffix + ".tmp")
-            temp_path.write_text(content, encoding="utf-8")
+            fd, temp_name = tempfile.mkstemp(
+                dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+            )
+            temp_path = Path(temp_name)
+            try:
+                handle = os.fdopen(fd, "w", encoding="utf-8")
+            except BaseException:
+                os.close(fd)
+                raise
+            with handle:
+                handle.write(content)
             os.replace(temp_path, path)
         except OSError as exc:
-            if temp_path.exists():
+            if temp_path is not None and temp_path.exists():
                 temp_path.unlink(missing_ok=True)
-            raise ArtifactSaveError(f"Could not write atomically to {path}: {exc}") from exc
+            raise ArtifactSaveError(
+                f"Could not write atomically to {path}: {exc}"
+            ) from exc
+        except BaseException:
+            if temp_path is not None and temp_path.exists():
+                temp_path.unlink(missing_ok=True)
+            raise
 
     @staticmethod
     def _read_file(path: Path, description: str) -> str:
@@ -254,6 +280,68 @@ class SpecStateMachine:
             return match.group("value").strip().strip("\"'").lower() or "draft"
         return "draft"
 
+    @staticmethod
+    def _split_value_and_comment(raw: str) -> tuple[str, str]:
+        """Split a YAML scalar value from an unquoted trailing inline comment."""
+        if raw.startswith('"'):
+            index = 1
+            while index < len(raw):
+                char = raw[index]
+                if char == "\\":
+                    index += 2
+                    continue
+                if char == '"':
+                    end = index + 1
+                    rest = raw[end:]
+                    comment_match = re.match(r"^[ \t]+#[^\r\n]*$", rest)
+                    if comment_match is not None:
+                        return raw[:end], rest
+                    return raw, ""
+                index += 1
+            return raw, ""
+        if raw.startswith("'"):
+            index = 1
+            while index < len(raw):
+                if raw[index] == "'":
+                    if index + 1 < len(raw) and raw[index + 1] == "'":
+                        index += 2
+                        continue
+                    end = index + 1
+                    rest = raw[end:]
+                    comment_match = re.match(r"^[ \t]+#[^\r\n]*$", rest)
+                    if comment_match is not None:
+                        return raw[:end], rest
+                    return raw, ""
+                index += 1
+            return raw, ""
+        comment_match = re.search(r"[ \t]+#[^\r\n]*$", raw)
+        if comment_match is not None:
+            return raw[: comment_match.start()], comment_match.group(0)
+        return raw, ""
+
+    @staticmethod
+    def _unquote_scalar(raw_value: str) -> str:
+        stripped = raw_value.strip()
+        if len(stripped) >= 2 and stripped[0] == stripped[-1] and stripped[0] in {"'", '"'}:
+            return stripped[1:-1]
+        return stripped
+
+    @classmethod
+    def _get_top_level_field(cls, content: str, field: str) -> str | None:
+        parts = _split_frontmatter(content)
+        if parts is None:
+            return None
+        _, body, _ = parts
+        field_pattern = re.compile(
+            rf"^(?P<prefix>{re.escape(field)}[ \t]*:[ \t]*)(?P<rest>[^\r\n]*?)(?P<ending>\r?)$",
+            re.IGNORECASE | re.MULTILINE,
+        )
+        match = field_pattern.search(body)
+        if match is None:
+            return None
+        raw_value, _ = cls._split_value_and_comment(match.group("rest"))
+        return cls._unquote_scalar(raw_value)
+
     @classmethod
     def _set_frontmatter_field(
         cls,
@@ -269,22 +357,19 @@ class SpecStateMachine:
 
         opening, body, closing = parts
         field_pattern = re.compile(
-            rf"^(?P<prefix>[ \t]*{re.escape(field)}[ \t]*:[ \t]*)"
-            r"(?P<value>[^\r\n]*?)"
-            r"(?P<comment>[ \t]+#[^\r\n]*)?"
+            rf"^(?P<prefix>{re.escape(field)}[ \t]*:[ \t]*)"
+            r"(?P<rest>[^\r\n]*?)"
             r"(?P<ending>\r?)$",
             re.IGNORECASE | re.MULTILINE,
         )
         match = field_pattern.search(body)
 
         if match is not None:
-            current_value = match.group("value").strip().strip("\"'")
+            raw_value, comment = cls._split_value_and_comment(match.group("rest"))
+            current_value = cls._unquote_scalar(raw_value)
             if only_if is not None and current_value.lower() != only_if.lower():
                 return content
-            replacement = (
-                f"{match.group('prefix')}{value}"
-                f"{match.group('comment') or ''}{match.group('ending')}"
-            )
+            replacement = f"{match.group('prefix')}{value}{comment}{match.group('ending')}"
             new_body = body[: match.start()] + replacement + body[match.end():]
         elif body.endswith(("\n", "\r")):
             new_body = f"{body}{field}: {value}\n"
@@ -298,6 +383,6 @@ class SpecStateMachine:
     @staticmethod
     def _display_path(path: Path) -> str:
         try:
-            return path.relative_to(Path.cwd()).as_posix()
+            return path.relative_to(get_working_dir()).as_posix()
         except ValueError:
             return path.as_posix()

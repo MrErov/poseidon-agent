@@ -21,7 +21,9 @@ _VALIDATED_KINDS = frozenset({_SPEC, _GOLDFISH, _DRIFT, _TDD})
 _TIMESTAMP_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 _VERDICTS = {
     _GOLDFISH: frozenset({"audited", "rejected"}),
-    _DRIFT: frozenset({"no-drift", "drifted", "drifted-accepted"}),
+    _DRIFT: frozenset(
+        {"no-drift", "drifted", "drifted-accepted", "observation-blocked"}
+    ),
 }
 
 

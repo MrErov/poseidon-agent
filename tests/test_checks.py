@@ -609,3 +609,82 @@ def test_t8_missing_sidecar_and_manifest_not_provided(tmp_path: Path, monkeypatc
     assert result.exit_code == 1
     assert "FAIL status: manifest not provided" in result.output
     assert "FAIL artifact: manifest not provided" in result.output
+
+
+# US-036: _is_relative_posix, _unsafe_manifest_field, and tdd_evidence_path
+@pytest.mark.parametrize(
+    "bad_path",
+    [
+        "",
+        ".",
+        "..",
+        "../escape.json",
+        "specs/./a.json",
+        "specs//a.json",
+        "specs\\a.json",
+        "/abs/a.json",
+        "C:/abs/a.json",
+        "specs/a\x00.json",
+        None,
+        123,
+    ],
+)
+def test_us036_is_relative_posix_rejects_unsafe_segments(bad_path: object) -> None:
+    from poseidon.checks import _is_relative_posix
+
+    assert _is_relative_posix(bad_path) is False
+
+
+def test_us036_unsafe_tdd_evidence_path_skips_verifier_and_field_allowed(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from poseidon.checks import _unsafe_manifest_field, load_checks
+
+    _write_spec(tmp_path)
+    sidecar = _write_sidecar(
+        tmp_path,
+        {
+            "schema_version": 1,
+            "checks": [
+                {
+                    "id": "tdd-path",
+                    "type": "manifest_field",
+                    "field": "tdd_evidence_path",
+                    "equals": "specs/../escape.evidence.json",
+                }
+            ],
+        },
+    )
+    loaded = load_checks(sidecar)
+    manifest = _manifest(tmp_path)
+    manifest["tdd_evidence_path"] = "specs/../escape.evidence.json"
+    assert _unsafe_manifest_field(manifest) == "tdd_evidence_path"
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("verifier must not be called")
+
+    monkeypatch.setattr("poseidon.checks.verify_run_manifest", forbidden)
+    from poseidon.checks import verify_checks
+
+    results = verify_checks(
+        loaded,
+        root=tmp_path,
+        spec_path=tmp_path / "specs" / "US-013-checks-sidecar.spec.md",
+        manifest=manifest,
+        events=[],
+    )
+    by_id = {result.id: result for result in results}
+    assert by_id["tdd-path"].ok
+    assert by_id["manifest"].ok is False
+    assert by_id["manifest"].detail == "unsafe manifest path: tdd_evidence_path"
+
+
+def test_us036_context_docs_reflect_manifest_confinement() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    shared = (repo_root / "docs" / "context" / "shared_kernel.md").read_text(
+        encoding="utf-8"
+    )
+    cli_doc = (repo_root / "docs" / "context" / "cli.md").read_text(encoding="utf-8")
+    for text in (shared, cli_doc):
+        assert "US-036" in text
+        assert "tdd_evidence_path" in text

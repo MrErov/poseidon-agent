@@ -11,7 +11,8 @@ Artifact helpers validate, locate, and read executor-owned artifacts (audit, dri
 - `was_written_since(path, since)` — Mtime check with 2-second tolerance
 - `read_owned_artifact(expected, phase_kind, modified_since)` — Reads trusted artifact written by current run; falls back to candidates
 - Artifact naming: `<stem>.spec.md`, `<stem>.audit.<round>.md`, `<stem>.drift.<round>.md`; specs have no round suffix
-- Templates live in `templates/*.md` (`spec.template.md`, `test-plan.template.md`, `drift-report.template.md`)
+- Templates live in `templates/*.md` (`spec.template.md`, `test-plan.template.md`, `drift-report.template.md`); **US-037** aligns `templates/spec.template.md` (`<= 120` lines, `max_lines: 120`, `## 8. [M] Traceability Metadata`, no validator-rejected boilerplate, keeping `write_scope: []` and `test_command: ""`) so filled specs pass `validate_spec_for_goldfish`
+- **US-037:** `artifact_contract._VERDICTS[_DRIFT]` includes `observation-blocked` alongside `no-drift`, `drifted`, and `drifted-accepted`
 - Workspace mirror (`WorkspaceManager`): exports specs, retained audits, drifts, `docs/context/*.md` and `templates/*.md` into an opt-in ICM or Obsidian vault at `workspace.root` outside the repository; writes a deterministic manifest, adds `## Relations`, rewrites links and validates reachability without modifying canonical artifacts
 
 ## Public interface
@@ -54,4 +55,4 @@ Artifact helpers validate, locate, and read executor-owned artifacts (audit, dri
 - Workspace export covers exactly five source globs; files outside them stay in the repository and are never mirrored
 
 ## Last updated
-2026-12-20 (skill 0.1.0)
+2026-12-22 (US-037)

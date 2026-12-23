@@ -30,10 +30,10 @@ PromptBuilder constructs the message list (hot memory) for a phase run from cold
 - Run: Via `poseidon run` (delegated by PhaseRunner)
 
 ## Gotchas / Observed tech debt
-- `_FRONTMATTER_CONTRACTS` holds exact frontmatter lines for `spec` (status draft, goldfish_audit/drift_report pending), `goldfish` (full report frontmatter plus `.meta-skills/02-egm-goldfish-audit.md` structure reference) and `drift` (`effective_verdict`); contract blocks precede graph/spec blocks
+- `_FRONTMATTER_CONTRACTS` holds exact frontmatter lines for `spec` (status draft, goldfish_audit/drift_report pending), `goldfish` (full report frontmatter plus `.meta-skills/02-egm-goldfish-audit.md` structure reference) and `drift` (`effective_verdict: <no-drift | drifted | drifted-accepted | observation-blocked>`, updated by **US-037**); contract blocks precede graph/spec blocks
 - `preserve_spec_state` emits the TDD ownership+frontmatter block for `tdd` (unchanged); API prompts (`artifact_path=None`) for `goldfish`/`odd`/`drift` append the shared `Do not change 'status'...` ownership lines, while `spec` emits only its contract block
 - Graphify MCP integration is opt-in (URL + token required): Streamable HTTP JSON-RPC 2.0 `initialize` -> `notifications/initialized` -> `tools/call query_graph`, 10 s per-request timeout, JSON/SSE parsing, tolerant failure returns empty without logging; no retries or session reconnection
 - Resumed messages filtering removes system role to avoid duplication; assumes first message is system
 
 ## Last updated
-2026-12-20 (skill 0.1.0)
+2026-12-22 (US-037)

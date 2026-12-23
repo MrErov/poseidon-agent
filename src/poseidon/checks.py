@@ -32,6 +32,7 @@ _ALLOWED_FIELDS = {
     "spec_path",
     "config_path",
     "artifact_path",
+    "tdd_evidence_path",
     "event_count",
 }
 _TYPE_KEYS = {
@@ -64,11 +65,11 @@ def checks_path_for_spec(spec_path: str | Path) -> Path:
 
 
 def _is_relative_posix(value: Any) -> bool:
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str) or not value or "\x00" in value:
         return False
     if "\\" in value or value.startswith("/") or _DRIVE_PATTERN.match(value):
         return False
-    return all(part != ".." for part in value.split("/"))
+    return all(part not in {"", ".", ".."} for part in value.split("/"))
 
 
 def _check_error(check_id: str, detail: str) -> ChecksError:
@@ -253,7 +254,7 @@ def _evaluate(
 
 
 def _unsafe_manifest_field(manifest: dict[str, Any]) -> str | None:
-    for field in ("spec_path", "config_path", "artifact_path"):
+    for field in ("spec_path", "config_path", "artifact_path", "tdd_evidence_path"):
         value = manifest.get(field)
         if isinstance(value, str) and not _is_relative_posix(value):
             return field

@@ -63,6 +63,9 @@ HISTOGRAM_BUCKETS = (
 )
 
 _OTLP_EXPORT_TIMEOUT_SECONDS = 5.0
+_INVALID_ARTIFACT_ERRORS = frozenset(
+    {"ArtifactSaveError", "ArtifactValidationError"}
+)
 _PROVIDER_ERRORS = {"CompletionError", "DelegationError"}
 
 
@@ -166,7 +169,7 @@ def build_run_metrics(
     error_type = outcome.get("error_type")
     if error_type == "IllegalTransitionError":
         counters[ILLEGAL_TRANSITIONS] = 1.0
-    elif error_type == "ArtifactSaveError":
+    elif error_type in _INVALID_ARTIFACT_ERRORS:
         counters[INVALID_ARTIFACTS] = 1.0
     elif error_type in _PROVIDER_ERRORS:
         counters[PROVIDER_FATAL_ERRORS] = 1.0

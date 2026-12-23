@@ -29,7 +29,7 @@ _FRONTMATTER_CONTRACTS = {
         "Follow the report structure in "
         ".meta-skills/02-egm-goldfish-audit.md."
     ),
-    "drift": "effective_verdict: <no-drift | drifted | drifted-accepted>",
+    "drift": "effective_verdict: <no-drift | drifted | drifted-accepted | observation-blocked>",
 }
 
 _SPEC_OWNERSHIP_BLOCK = (

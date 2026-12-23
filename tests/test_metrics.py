@@ -155,6 +155,7 @@ class TestBuildRunMetrics:
         [
             ("IllegalTransitionError", metrics.ILLEGAL_TRANSITIONS),
             ("ArtifactSaveError", metrics.INVALID_ARTIFACTS),
+            ("ArtifactValidationError", metrics.INVALID_ARTIFACTS),
             ("CompletionError", metrics.PROVIDER_FATAL_ERRORS),
             ("DelegationError", metrics.PROVIDER_FATAL_ERRORS),
         ],
@@ -167,6 +168,47 @@ class TestBuildRunMetrics:
         )
 
         assert result.counters[counter] == 1
+        assert metrics.FIRST_ATTEMPT_SUCCESSES not in result.counters
+
+    def test_artifact_validation_error_records_counter_without_forbidden_attrs(self):
+        reader = InMemoryMetricReader()
+        provider = MeterProvider(metric_readers=[reader])
+        result = metrics.build_run_metrics(
+            _outcome(
+                status="error",
+                error="secret failure",
+                error_type="ArtifactValidationError",
+            ),
+            _run_context(),
+            duration_seconds=1.0,
+        )
+        forbidden = ("run_id", "spec_hash", "parent_span_id", "error", "error_type")
+        for key in forbidden:
+            assert key not in result.attributes
+        metrics.record_run_metrics(provider.get_meter("test"), result)
+        found = _flatten(reader.get_metrics_data())
+        point = found[metrics.INVALID_ARTIFACTS].data.data_points[0]
+        assert point.value == 1
+        for key in forbidden:
+            assert key not in point.attributes
+        provider.shutdown()
+
+    def test_shared_kernel_doc_documents_invalid_artifact_errors(self):
+        doc = (
+            Path(__file__).resolve().parents[1]
+            / "docs"
+            / "context"
+            / "shared_kernel.md"
+        ).read_text(encoding="utf-8")
+        metrics_lines = [
+            line for line in doc.splitlines() if line.startswith("- **metrics.py**:")
+        ]
+        assert len(metrics_lines) == 1
+        line = metrics_lines[0]
+        assert "US-038" in line
+        assert "ArtifactSaveError" in line
+        assert "ArtifactValidationError" in line
+        assert "INVALID_ARTIFACTS" in line
 
     def test_human_override_only_when_reason_is_present(self):
         without = metrics.build_run_metrics(

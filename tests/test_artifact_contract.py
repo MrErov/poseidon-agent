@@ -50,6 +50,8 @@ AUDITED_SPEC = (
 )
 IMPLEMENTED_SPEC = (
     "---\n"
+    "us_id: US-019\n"
+    "spec_version: 0.3.0\n"
     "status: implemented\n"
     "goldfish_audit: specs/US-019.audit.1.md\n"
     "drift_report: pending\n"
@@ -583,6 +585,12 @@ def test_drift_invalid_verdict_writes_no_file(
 ) -> None:
     _phase_file(tmp_path, "4")
     spec = _spec(tmp_path, IMPLEMENTED_SPEC)
+    write_audit_report(
+        spec.parent / "US-019.audit.1.md",
+        spec_id="US-019",
+        spec_version="0.3.0",
+        audit_round=1,
+    )
     before = spec.read_bytes()
     runner = _runner(tmp_path, monkeypatch)
 
@@ -599,6 +607,12 @@ def test_drift_valid_drifted_saves_without_certifying(
 ) -> None:
     _phase_file(tmp_path, "4")
     spec = _spec(tmp_path, IMPLEMENTED_SPEC)
+    write_audit_report(
+        spec.parent / "US-019.audit.1.md",
+        spec_id="US-019",
+        spec_version="0.3.0",
+        audit_round=1,
+    )
     runner = _runner(tmp_path, monkeypatch)
 
     _run(runner, "4", spec, DRIFTED_REPORT)
@@ -615,6 +629,12 @@ def test_drift_valid_certifies_and_records_path(
 ) -> None:
     _phase_file(tmp_path, "4")
     spec = _spec(tmp_path, IMPLEMENTED_SPEC)
+    write_audit_report(
+        spec.parent / "US-019.audit.1.md",
+        spec_id="US-019",
+        spec_version="0.3.0",
+        audit_round=1,
+    )
     runner = _runner(tmp_path, monkeypatch)
 
     _run(runner, "4", spec, f"---\neffective_verdict: {verdict}\n---\n# D\n")
@@ -633,6 +653,12 @@ def test_odd_plain_observation_still_saves(
 ) -> None:
     _phase_file(tmp_path, "3")
     spec = _spec(tmp_path, IMPLEMENTED_SPEC)
+    write_audit_report(
+        spec.parent / "US-019.audit.1.md",
+        spec_id="US-019",
+        spec_version="0.3.0",
+        audit_round=1,
+    )
     runner = _runner(tmp_path, monkeypatch)
 
     _run(runner, "3", spec, "Observación sin frontmatter.")

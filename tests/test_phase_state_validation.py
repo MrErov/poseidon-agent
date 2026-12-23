@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 from rich.console import Console
-from tests.goldfish_fixtures import make_report, make_spec
+from tests.goldfish_fixtures import make_report, make_spec, write_audit_report
 
 from poseidon import artifact_contract
 from poseidon.artifact_contract import (
@@ -510,6 +510,12 @@ def test_phase_runner_rejects_owned_invalid_drift_without_transition(
             goldfish_audit="specs/US-001.audit.1.md",
         ),
     )
+    write_audit_report(
+        tmp_path / "specs" / "US-001.audit.1.md",
+        spec_id="US-001",
+        spec_version="0.3.0",
+        audit_round=1,
+    )
     spec_before = spec.read_bytes()
     invalid_report = "---\neffective_verdict: maybe\n---\n# Drift\n"
     artifact = tmp_path / "specs" / "US-001.drift.1.md"
@@ -563,7 +569,18 @@ def test_phase_runner_api_odd_observation_still_saves(
     _phase_file(tmp_path)
     spec = _write(
         tmp_path / "specs" / "US-001.spec.md",
-        "---\nstatus: implemented\n---\n# Spec\n",
+        make_spec(
+            us_id="US-001",
+            spec_version="0.3.0",
+            status="implemented",
+            goldfish_audit="specs/US-001.audit.1.md",
+        ),
+    )
+    write_audit_report(
+        tmp_path / "specs" / "US-001.audit.1.md",
+        spec_id="US-001",
+        spec_version="0.3.0",
+        audit_round=1,
     )
     runner = _runner(tmp_path, monkeypatch, StringIO())
 
@@ -584,7 +601,10 @@ def test_phase_runner_api_odd_observation_still_saves(
     [
         ("spec", "status: draft"),
         ("goldfish", "audit: goldfish"),
-        ("drift", "effective_verdict: <no-drift | drifted | drifted-accepted>"),
+        (
+            "drift",
+            "effective_verdict: <no-drift | drifted | drifted-accepted | observation-blocked>",
+        ),
     ],
 )
 def test_artifact_ownership_prompt_includes_contract(

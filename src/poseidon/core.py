@@ -88,6 +88,14 @@ from poseidon.utils import (
 )
 
 MAX_AUDIT_ROUNDS = 3
+_ODD_GATE_STATUSES: set[str] = {
+    SpecStatus.APPROVED.value,
+    SpecStatus.IMPLEMENTED.value,
+}
+_DRIFT_GATE_STATUSES: set[str] = {
+    SpecStatus.IMPLEMENTED.value,
+    SpecStatus.OBSERVED.value,
+}
 _DEFAULT_OVERRIDE_REASON = "audit limit override"
 
 
@@ -647,6 +655,10 @@ class PhaseRunner:
         # Validate gates using the resolved phase_kind
         if phase_kind == "tdd":
             self.state_machine.validate_gate(spec_path, _ALLOWED_GATE_STATUSES)
+        elif phase_kind == "odd":
+            self.state_machine.validate_gate(spec_path, _ODD_GATE_STATUSES)
+        elif phase_kind == "drift":
+            self.state_machine.validate_gate(spec_path, _DRIFT_GATE_STATUSES)
 
         self._ensure_file(
             phase_file,
@@ -1125,6 +1137,13 @@ class PhaseRunner:
                 self.console.print(
                     "❌ Drift rejected. The spec cannot be certified",
                     style="red",
+                    markup=False,
+                )
+                return
+            if verdict == "observation-blocked":
+                self.console.print(
+                    "⚠️ Drift observation blocked; the spec was not changed.",
+                    style="yellow",
                     markup=False,
                 )
                 return
