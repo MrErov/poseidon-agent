@@ -564,31 +564,55 @@ roles:
         )
         assert data["roles"]["tester"]["executor"] == "antigravity"
 
-    def test_repository_config_routes_phases_to_antigravity_models(self) -> None:
-        data = yaml.safe_load(
-            (ROOT / "config.yaml").read_text(encoding="utf-8")
+    def test_reference_config_routes_phases_to_antigravity_models(
+        self, tmp_path: Path
+    ) -> None:
+        config = tmp_path / "config.yaml"
+        config.write_text(
+            """version: 2
+default_role: tester
+roles:
+  scout:
+    executor: antigravity
+    model: gemini-helium-high
+    name_prefix: poseidon-scout
+  architect:
+    executor: antigravity
+    model: gemini-4-neon-xhigh
+    name_prefix: poseidon-architect
+  auditor:
+    executor: antigravity
+    model: claude-opus-5-5-high
+    name_prefix: poseidon-auditor
+  tester:
+    executor: antigravity
+    model: claude-sonnet-5-5-medium
+    name_prefix: poseidon-tester
+phase_roles:
+  0: scout
+  1a: architect
+  1b: auditor
+  2: tester
+  3: tester
+  4: auditor
+""",
+            encoding="utf-8",
         )
-        roles = data["roles"]
-        assert roles["architect"]["executor"] == "antigravity"
-        assert roles["architect"]["model"] == "gemini-4-neon-high"
-        assert roles["tester"]["executor"] == "antigravity"
-        assert roles["tester"]["model"] == "claude-sonnet-5-5-medium"
-        assert "runtime" not in roles["tester"]
-
-        phase_roles = {str(key): value for key, value in data["phase_roles"].items()}
-        assert phase_roles == {
-            "0": "architect",
-            "1a": "architect",
-            "1b": "architect",
-            "2": "tester",
-            "3": "tester",
-            "4": "architect",
+        manager = ConfigManager(config)
+        expected = {
+            "0": ("scout", "gemini-helium-high"),
+            "1a": ("architect", "gemini-4-neon-xhigh"),
+            "1b": ("auditor", "claude-opus-5-5-high"),
+            "2": ("tester", "claude-sonnet-5-5-medium"),
+            "3": ("tester", "claude-sonnet-5-5-medium"),
+            "4": ("auditor", "claude-opus-5-5-high"),
         }
-        manager = ConfigManager(ROOT / "config.yaml")
-        assert manager.resolve("0").model == "gemini-4-neon-high"
-        assert manager.resolve("1b").model == "gemini-4-neon-high"
-        assert manager.resolve("2").model == "claude-sonnet-5-5-medium"
-        assert manager.resolve("3").model == "claude-sonnet-5-5-medium"
+        for phase, (role, model) in expected.items():
+            resolved = manager.resolve(phase)
+            assert resolved.role == role
+            assert resolved.executor == "antigravity"
+            assert resolved.model == model
+            assert resolved.herdr["name_prefix"] == f"poseidon-{role}"
 
 
 class TestAntigravityExecution:
