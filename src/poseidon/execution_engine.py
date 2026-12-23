@@ -45,6 +45,7 @@ class ExecutionEngine:
         # Best-effort LiteLLM usage for the current call (US-005). Local
         # executors leave this as ``None``; it is reset on every execute().
         self.last_usage: dict[str, Any] | None = None
+        self.last_step_count: int | None = None
 
     def execute(
         self,
@@ -62,6 +63,7 @@ class ExecutionEngine:
             cancel_event: Optional threading.Event to signal cooperative cancellation.
         """
         self.last_usage = None
+        self.last_step_count = None
         executor = executor.strip().lower()
         if executor != "api" and executor not in _LOCAL_EXECUTORS | {"herdr"}:
             raise InputValidationError(f"Unsupported executor: '{executor}'.")
@@ -134,13 +136,18 @@ class ExecutionEngine:
                     cancel_event=cancel_event,
                 )
             else:
-                return self.delegator.execute(
-                    prompt,
-                    executor,
-                    model=model_name,
-                    artifact_path=artifact_path,
-                    phase_kind=phase_kind,
-                )
+                try:
+                    return self.delegator.execute(
+                        prompt,
+                        executor,
+                        model=model_name,
+                        artifact_path=artifact_path,
+                        phase_kind=phase_kind,
+                    )
+                finally:
+                    self.last_step_count = getattr(
+                        self.delegator, "last_step_count", None
+                    )
         except DelegationError as exc:
             raise CompletionError(f"Could not execute with '{executor}': {exc}") from exc
 

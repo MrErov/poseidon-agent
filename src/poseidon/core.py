@@ -814,7 +814,15 @@ class PhaseRunner:
             raise
 
         self._last_response_length = len(content)
-        log_event("llm_response", phase=phase, executor=executor, response_length=len(content))
+        response_event: dict[str, Any] = {
+            "phase": phase,
+            "executor": executor,
+            "response_length": len(content),
+        }
+        step_count = getattr(self.execution_engine, "last_step_count", None)
+        if step_count is not None:
+            response_event["step_count"] = step_count
+        log_event("llm_response", **response_event)
 
         if scope_state is not None:
             scope_root, snapshot_id, allowed_patterns = scope_state

@@ -14,6 +14,12 @@ from pathlib import Path
 from poseidon.artifacts import read_owned_artifact, was_written_since
 from poseidon.exceptions import DelegationError
 from poseidon.failures import find_fatal_error
+from poseidon.utils import (
+    current_run_id,
+    get_working_dir,
+    is_trace_enabled,
+    write_cli_trace,
+)
 
 
 class LocalCLIDelegator:
@@ -44,6 +50,7 @@ class LocalCLIDelegator:
         self.timeout_seconds = timeout_seconds
         self._executables = dict(executables or {})
         self.last_artifact_path: Path | None = None
+        self.last_step_count: int | None = None
 
     def execute(
         self,
@@ -52,12 +59,17 @@ class LocalCLIDelegator:
         model: str | None = None,
         artifact_path: Path | None = None,
         phase_kind: str | None = None,
+        *,
+        trace_root: Path | None = None,
+        run_id: str | None = None,
     ) -> str:
         """Send a prompt to the selected CLI and return its textual stdout.
 
         When ``artifact_path`` is given, the report written by the CLI is
         adopted as-is; Poseidon never overwrites an artifact it does not own.
         """
+        self.last_artifact_path = None
+        self.last_step_count = None
         normalized_cli = cli_type.strip().lower()
         if normalized_cli not in self._COMMANDS:
             supported = ", ".join(sorted(self._COMMANDS))
@@ -96,11 +108,34 @@ class LocalCLIDelegator:
                 + "\n"
             )
 
-        self.last_artifact_path = None
         started_at = time.time()
-        stdout, stderr, returncode = self._run(
+        stdout, stderr, returncode, timed_out = self._run(
             command, stdin_payload, normalized_cli
         )
+
+        if normalized_cli == "antigravity":
+            self.last_step_count = self._antigravity_step_count(stdout)
+
+        if is_trace_enabled():
+            effective_run_id = run_id if run_id is not None else current_run_id()
+            if isinstance(effective_run_id, str) and effective_run_id.strip():
+                effective_root = (
+                    Path(trace_root) if trace_root is not None else get_working_dir()
+                )
+                try:
+                    write_cli_trace(
+                        effective_root,
+                        effective_run_id,
+                        stdout,
+                        timed_out=timed_out,
+                    )
+                except Exception:
+                    pass
+
+        if timed_out:
+            raise DelegationError(
+                f"{normalized_cli} exceeded the {self.timeout_seconds}-second timeout."
+            )
 
         if returncode != 0:
             if normalized_cli == "antigravity":
@@ -202,9 +237,42 @@ class LocalCLIDelegator:
                 return cls._truncate(response.strip())
         return cls._error_details(stderr, stdout)
 
+    @staticmethod
+    def _antigravity_step_count(stdout: str) -> int:
+        """Count distinct non-bool integer step_index values in step_update events."""
+        indices: set[int] = set()
+        done_count = 0
+        for raw_line in (stdout or "").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict) or event.get("event") != "step_update":
+                continue
+            payload = event.get("step_update")
+            if not isinstance(payload, dict):
+                continue
+            step_index = payload.get("step_index")
+            if isinstance(step_index, int) and not isinstance(step_index, bool):
+                indices.add(step_index)
+            if payload.get("state") == "DONE":
+                done_count += 1
+        return len(indices) if indices else done_count
+
+    @staticmethod
+    def _decode_stream(value: bytes | str | None) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, bytes):
+            return value.decode("utf-8", errors="replace")
+        return value
+
     def _run(
         self, command: list[str], prompt: str, normalized_cli: str
-    ) -> tuple[str, str, int]:
+    ) -> tuple[str, str, int, bool]:
         """Run the CLI, killing its whole process tree when it times out."""
         popen_options: dict[str, object] = {}
         if os.name == "nt":
@@ -237,11 +305,14 @@ class LocalCLIDelegator:
             )
         except subprocess.TimeoutExpired as exc:
             self._kill_process_tree(process)
-            raise DelegationError(
-                f"{normalized_cli} exceeded the {self.timeout_seconds}-second timeout."
-            ) from exc
+            return (
+                self._decode_stream(exc.stdout),
+                self._decode_stream(exc.stderr),
+                -1,
+                True,
+            )
 
-        return stdout or "", stderr or "", process.returncode
+        return stdout or "", stderr or "", process.returncode, False
 
     @classmethod
     def _kill_process_tree(cls, process: subprocess.Popen[str]) -> None:

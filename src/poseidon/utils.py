@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -96,6 +97,17 @@ def clear_run_context() -> None:
     _STATE.flushing = False
     _STATE.chain_count = 0
     _STATE.chain_head = _ZERO_CHAIN_HEAD
+
+
+def current_run_id() -> str | None:
+    """Return the active run_id from thread-local run context, if any."""
+    context = _STATE.context
+    if not isinstance(context, dict):
+        return None
+    run_id = context.get("run_id")
+    if isinstance(run_id, str) and run_id.strip():
+        return run_id
+    return None
 
 
 def event_chain_snapshot() -> tuple[int, str]:
@@ -256,7 +268,168 @@ def log_event(event_type: str, **data: Any) -> None:
         _STATE.chain_count += 1
 
 
-# --- Redaction ---
+# --- Redaction & Opt-in CLI Traces (US-039) ---
+
+MAX_TRACE_BYTES: int = 262_144
+_TRACE_RUN_ID_RE = re.compile(r"[A-Za-z0-9._-]+")
+_PEM_BLOCK_RE = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
+)
+_BEARER_RE = re.compile(r"\b(Bearer[ \t]+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
+_KEY_PREFIX_RE = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}"
+    r"|glpat-[A-Za-z0-9_-]{16,}|xox[baprs]-[A-Za-z0-9-]{16,})\b"
+)
+_SECRET_ASSIGN_RE = re.compile(
+    r"\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD))([ \t]*[:=][ \t]*)"
+    r"(\"[^\"\r\n]*\"|'[^'\r\n]*'|[^\s\"'`,;}\]]+)",
+    re.IGNORECASE,
+)
+
+
+def is_trace_enabled() -> bool:
+    """Return True iff opt-in raw CLI tracing is enabled via POSEIDON_TRACE=1."""
+    return os.environ.get("POSEIDON_TRACE", "").strip() == "1"
+
+
+def scrub_text_secrets(text: str) -> str:
+    """Scrub common secret patterns from free-form text deterministically."""
+    scrubbed = _PEM_BLOCK_RE.sub("[REDACTED]", text)
+    scrubbed = _BEARER_RE.sub(r"\1[REDACTED]", scrubbed)
+    scrubbed = _KEY_PREFIX_RE.sub("[REDACTED]", scrubbed)
+    scrubbed = _SECRET_ASSIGN_RE.sub(r"\1\2[REDACTED]", scrubbed)
+    return scrubbed
+
+
+def _scrub_recursive(value: Any) -> Any:
+    if isinstance(value, str):
+        return scrub_text_secrets(value)
+    if isinstance(value, dict):
+        return {k: _scrub_recursive(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_scrub_recursive(item) for item in value]
+    return value
+
+
+def write_cli_trace(
+    root: Path,
+    run_id: str,
+    raw_stdout: str,
+    *,
+    timed_out: bool = False,
+    max_bytes: int = MAX_TRACE_BYTES,
+) -> Path | None:
+    """Atomically write a scrubbed CLI trace under .poseidon/traces/<run_id>.jsonl.
+
+    Pure writer (does not inspect POSEIDON_TRACE). Never raises; returns None on
+    invalid inputs, symlink/confinement violations, or I/O failures.
+    """
+    try:
+        if (
+            not isinstance(run_id, str)
+            or run_id in {".", ".."}
+            or _TRACE_RUN_ID_RE.fullmatch(run_id) is None
+        ):
+            return None
+        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int):
+            return None
+
+        truncated_marker = (
+            json.dumps(
+                {"event": "trace_truncated", "timed_out": bool(timed_out)},
+                ensure_ascii=False,
+            )
+            + "\n"
+        ).encode("utf-8")
+        if max_bytes < len(truncated_marker):
+            return None
+
+        root_resolved = Path(root).resolve()
+        poseidon_dir = root_resolved / ".poseidon"
+        traces_dir = poseidon_dir / "traces"
+        if poseidon_dir.is_symlink() or traces_dir.is_symlink():
+            return None
+        traces_dir.mkdir(parents=True, exist_ok=True)
+        traces_resolved = traces_dir.resolve()
+        if not traces_resolved.is_relative_to(root_resolved):
+            return None
+        target = traces_resolved / f"{run_id}.jsonl"
+        if target.is_symlink() or target.resolve().parent != traces_resolved:
+            return None
+
+        pre_scrubbed = _PEM_BLOCK_RE.sub("[REDACTED]", raw_stdout or "")
+        encoded_lines: list[bytes] = []
+        for raw_line in pre_scrubbed.splitlines():
+            if not raw_line.strip():
+                continue
+            parsed: Any = None
+            is_structured = False
+            try:
+                parsed = json.loads(raw_line)
+                is_structured = isinstance(parsed, (dict, list))
+            except (TypeError, ValueError):
+                is_structured = False
+            if is_structured:
+                cleaned = _scrub_recursive(redact_sensitive(parsed))
+                serialized = json.dumps(cleaned, ensure_ascii=False) + "\n"
+            else:
+                serialized = (
+                    json.dumps(
+                        {"event": "raw_line", "line": scrub_text_secrets(raw_line)},
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                )
+            encoded_lines.append(serialized.encode("utf-8"))
+
+        timeout_marker = (
+            (
+                json.dumps(
+                    {"event": "trace_timeout", "timed_out": True},
+                    ensure_ascii=False,
+                )
+                + "\n"
+            ).encode("utf-8")
+            if timed_out
+            else b""
+        )
+
+        total_size = sum(len(item) for item in encoded_lines) + len(timeout_marker)
+        if total_size <= max_bytes:
+            payload_bytes = b"".join(encoded_lines) + timeout_marker
+        else:
+            budget = max_bytes - len(truncated_marker)
+            kept: list[bytes] = []
+            used = 0
+            for item in encoded_lines:
+                if used + len(item) > budget:
+                    break
+                kept.append(item)
+                used += len(item)
+            payload_bytes = b"".join(kept) + truncated_marker
+
+        temp_path: Path | None = None
+        fd, temp_name = tempfile.mkstemp(
+            dir=traces_resolved, prefix=f".{run_id}.", suffix=".tmp"
+        )
+        temp_path = Path(temp_name)
+        try:
+            try:
+                handle = os.fdopen(fd, "wb")
+            except BaseException:
+                os.close(fd)
+                raise
+            with handle:
+                handle.write(payload_bytes)
+            os.replace(temp_path, target)
+        except BaseException:
+            if temp_path is not None and temp_path.exists():
+                temp_path.unlink(missing_ok=True)
+            raise
+        return target
+    except Exception:
+        return None
+
 
 _REDACTION_KEYS = frozenset(
     {"prompt", "code", "credentials", "secrets", "api_key", "token", "password"}

@@ -5,12 +5,12 @@ ExecutionEngine and delegators run inference through LiteLLM API or delegate to 
 
 ## Responsibilities
 - **ExecutionEngine** (`execution_engine.py`): Routes to API (`_execute_api`) or delegators (`_execute_delegator`); extracts content from LiteLLM response; US-005 resets and captures best-effort `last_usage` (prompt/completion tokens and cost) immediately after API completion, before content validation; local executors leave it `None`
-- **LocalCLIDelegator** (`delegator.py`): Spawns CLI subprocesses without shell; kills process tree on timeout; captures stdout/stderr; adopts CLI-written artifacts; for `antigravity` invokes `agy` with stream-json stdin/argv, parses the last `result` event, and resolves the binary via mapping, env override, PATH, or `~/.gemini/bin/agy(.exe)`
+- **LocalCLIDelegator** (`delegator.py`): Spawns CLI subprocesses without shell; kills process tree on timeout while preserving partial stdout/stderr; adopts CLI-written artifacts; for `antigravity` invokes `agy` with stream-json stdin/argv, parses the last `result` event, computes `last_step_count` (`step_count`) from `step_update` events, and resolves the binary via mapping, env override, PATH, or `~/.gemini/bin/agy(.exe)`; **US-039** writes opt-in scrubbed traces under `.poseidon/traces/<run_id>.jsonl` when `POSEIDON_TRACE=1` (mirrored as `ExecutionEngine.last_step_count`, keeping `last_usage=None`)
 - **HerdrDelegator** (`herdr_delegator.py`): Manages persistent JSON-RPC connection to `hc connect`; runs agents in persistent, headless, or headless-in-terminal modes; reuses live terminals; detects fatal provider errors; supports resume
 
 ## Public interface
 - `ExecutionEngine.execute(messages, executor, model_name, herdr_agent, phase_kind, artifact_path, cancel_event)` — Returns response content
-- `LocalCLIDelegator.execute(prompt, cli_type, model, artifact_path, phase_kind)` — Returns CLI stdout
+- `LocalCLIDelegator.execute(prompt, cli_type, model, artifact_path, phase_kind, *, trace_root=None, run_id=None)` — Returns CLI stdout
 - `HerdrDelegator.execute(prompt, cli_type, phase_kind, artifact_path, cancel_event)` — Returns agent output
 - `HerdrDelegator.resume(terminal)` — Resume existing Herdr terminal
 - `HerdrDelegator.kill_terminal(address)` — Force kill terminal (used by TUI Ctrl+X)
@@ -38,4 +38,4 @@ ExecutionEngine and delegators run inference through LiteLLM API or delegate to 
 - Execution emits JSONL events through `utils.log_event`; the orchestrator adds run correlation and exports buffered OTLP spans when `POSEIDON_OTLP_ENDPOINT` is set
 
 ## Last updated
-2026-12-08 (skill 0.1.0)
+2026-12-23 (US-039)
