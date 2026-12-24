@@ -125,6 +125,15 @@ class PromptBuilder:
                     "Poseidon will apply the state transition itself.",
                 ]
             )
+            if (
+                phase_kind in {"goldfish", "drift"}
+                and isinstance(context, str)
+                and context.strip()
+            ):
+                artifact_lines.append(
+                    "Use the pre-loaded inputs in CONTEXT first and avoid "
+                    "scanning files outside the declared scope."
+                )
             blocks.append("\n".join(artifact_lines))
         elif preserve_spec_state:
             if phase_kind == "tdd":

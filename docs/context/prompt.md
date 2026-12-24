@@ -5,7 +5,7 @@ PromptBuilder constructs the message list (hot memory) for a phase run from cold
 
 ## Responsibilities
 - Build message list with system prompt (cold memory) and user prompt (intro + context + artifact ownership/frontmatter contract + graph context + specification)
-- Declare exact frontmatter contracts for `spec`, `goldfish` and `drift` and emit them inside the ARTIFACT OWNERSHIP block (`artifact_path`) or as a `--- POSEIDON FRONTMATTER CONTRACT ---` block for API responses (`artifact_path=None`); API prompts for `goldfish`/`odd`/`drift` also carry the shared spec-ownership block
+- Declare exact frontmatter contracts for `spec`, `goldfish` and `drift` and emit them inside the ARTIFACT OWNERSHIP block (`artifact_path`) or as a `--- POSEIDON FRONTMATTER CONTRACT ---` block for API responses (`artifact_path=None`); API prompts for `goldfish`/`odd`/`drift` also carry the shared spec-ownership block; **US-041** appends `Use the pre-loaded inputs in CONTEXT first and avoid scanning files outside the declared scope.` inside `POSEIDON ARTIFACT OWNERSHIP` only when `artifact_path` is set, `phase_kind in {"goldfish", "drift"}`, and `context` is non-blank
 - Format messages for CLI stdin delivery (`format_for_cli`)
 - Fetch Graphify MCP context for `spec`/`goldfish` phases when `GRAPHIFY_MCP_URL` and `GRAPHIFY_MCP_TOKEN` are set
 - Support API session resume by prepending prior message history (excluding system message)
@@ -36,4 +36,4 @@ PromptBuilder constructs the message list (hot memory) for a phase run from cold
 - Resumed messages filtering removes system role to avoid duplication; assumes first message is system
 
 ## Last updated
-2026-12-22 (US-037)
+2026-12-24 (US-041)

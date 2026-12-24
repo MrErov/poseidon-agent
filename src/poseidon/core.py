@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -41,7 +42,10 @@ from poseidon.exceptions import (
     TestEvidenceError,
 )
 from poseidon.execution_engine import ExecutionEngine
-from poseidon.goldfish_contract import validate_spec_for_goldfish
+from poseidon.goldfish_contract import (
+    CONTEXT_DOC_PATTERN,
+    validate_spec_for_goldfish,
+)
 from poseidon.herdr_delegator import HerdrDelegator
 from poseidon.hygiene import apply_moves, plan_retention
 from poseidon.metrics import build_run_metrics, export_otlp_metrics
@@ -55,6 +59,7 @@ from poseidon.scope_gate import (
     snapshot_workspace,
     write_scope_report,
 )
+from poseidon.snapshots import EXCLUDED_DIRS
 from poseidon.spec_state_machine import SpecStateMachine
 from poseidon.tdd_evidence import (
     DEFAULT_OVERRIDE_REASON,
@@ -88,6 +93,7 @@ from poseidon.utils import (
 )
 
 MAX_AUDIT_ROUNDS = 3
+MAX_BOOTSTRAPPED_SCOPE_FILES = 25
 _ODD_GATE_STATUSES: set[str] = {
     SpecStatus.APPROVED.value,
     SpecStatus.IMPLEMENTED.value,
@@ -686,6 +692,14 @@ class PhaseRunner:
                 specification, root=get_working_dir(), today=date.today()
             )
 
+        if context is None and spec_file is not None and specification is not None:
+            if phase_kind == "goldfish":
+                context = self._bootstrap_goldfish_context(
+                    spec_file, specification, context_file
+                )
+            elif phase_kind == "drift":
+                context = self._bootstrap_drift_context(spec_file, context_file)
+
         graph_context = self.prompt_builder.fetch_graph_context_if_needed(
             phase_kind, spec_file, context_file
         )
@@ -1048,6 +1062,152 @@ class PhaseRunner:
         )
 
         return content
+
+    @staticmethod
+    def _read_confined_file(root: Path, rel_path: str) -> tuple[str, str] | None:
+        """Read a workspace-relative regular file strictly confined inside ``root``."""
+        if not isinstance(rel_path, str):
+            return None
+        cleaned = rel_path.strip()
+        if not cleaned or "\\" in cleaned or cleaned.startswith("/"):
+            return None
+        if len(cleaned) >= 2 and cleaned[1] == ":":
+            return None
+        parts = cleaned.split("/")
+        if any(part in {"", ".", ".."} for part in parts):
+            return None
+        root_resolved = root.resolve()
+        cursor = root_resolved
+        for part in parts:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                return None
+        try:
+            resolved = cursor.resolve()
+        except OSError:
+            return None
+        if not resolved.is_relative_to(root_resolved) or not resolved.is_file():
+            return None
+        try:
+            content = resolved.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return None
+        return "/".join(parts), content
+
+    def _bootstrap_goldfish_context(
+        self,
+        spec_file: Path,
+        specification: str,
+        context_file: Path | None,
+    ) -> str:
+        """Build deterministic pre-turn context for Phase 1b (Goldfish)."""
+        root = get_working_dir().resolve()
+        target_path = self._artifact_path("goldfish", spec_file, context_file)
+        audit_round = round_for_path(target_path) or 1
+
+        seen: set[str] = set()
+        sections: list[str] = [
+            f"# Bootstrapped Phase 1b Inputs\naudit_round: {audit_round}"
+        ]
+        for rel_path in CONTEXT_DOC_PATTERN.findall(specification):
+            if rel_path in seen:
+                continue
+            seen.add(rel_path)
+            loaded = self._read_confined_file(root, rel_path)
+            if loaded is None:
+                continue
+            normalized_rel, body = loaded
+            sections.append(
+                f"## Context Doc: {normalized_rel}\n{body.rstrip()}"
+            )
+        return "\n\n".join(sections) + "\n"
+
+    def _bootstrap_drift_context(
+        self,
+        spec_file: Path,
+        context_file: Path | None,
+    ) -> str:
+        """Build deterministic pre-turn context for Phase 4 (Drift Control)."""
+        root = get_working_dir().resolve()
+        target_path = self._artifact_path("drift", spec_file, context_file)
+        drift_round = round_for_path(target_path) or 1
+
+        sections: list[str] = [
+            f"# Bootstrapped Phase 4 Inputs\ndrift_round: {drift_round}"
+        ]
+        fields = self.state_machine.read_frontmatter_fields(spec_file)
+        audit_ref = fields.get("goldfish_audit")
+        if isinstance(audit_ref, str) and audit_ref.strip():
+            loaded_audit = self._read_confined_file(root, audit_ref)
+            if loaded_audit is not None:
+                normalized_audit, audit_body = loaded_audit
+                sections.append(
+                    f"## Goldfish Audit Report: {normalized_audit}\n"
+                    f"{audit_body.rstrip()}"
+                )
+
+        try:
+            patterns = parse_write_scope(spec_file)
+        except InputValidationError:
+            patterns = []
+
+        if patterns:
+            workspace_files: list[str] = []
+            for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+                current_dir = Path(dirpath)
+                dirnames[:] = sorted(
+                    name
+                    for name in dirnames
+                    if name not in EXCLUDED_DIRS
+                    and not name.startswith(".env")
+                    and not (current_dir / name).is_symlink()
+                )
+                for filename in sorted(filenames):
+                    if filename.startswith(".env"):
+                        continue
+                    candidate = current_dir / filename
+                    if candidate.is_symlink() or not candidate.is_file():
+                        continue
+                    try:
+                        resolved = candidate.resolve()
+                        if not resolved.is_relative_to(root):
+                            continue
+                        rel_posix = candidate.relative_to(root).as_posix()
+                    except (OSError, ValueError):
+                        continue
+                    workspace_files.append(rel_posix)
+
+            inventory_lines = ["## Declared Write Scope Inventory"]
+            matched_all: set[str] = set()
+            for pattern in patterns:
+                matches = [
+                    rel_posix
+                    for rel_posix in workspace_files
+                    if fnmatch.fnmatchcase(rel_posix, pattern)
+                ]
+                matched_all.update(matches)
+                inventory_lines.append(
+                    f"- {pattern} -> matched_files={len(matches)}"
+                )
+
+            sorted_matched = sorted(matched_all)
+            for rel_posix in sorted_matched[:MAX_BOOTSTRAPPED_SCOPE_FILES]:
+                try:
+                    text = (root / rel_posix).read_text(
+                        encoding="utf-8", errors="replace"
+                    )
+                    line_count = len(text.splitlines())
+                except OSError:
+                    continue
+                inventory_lines.append(f"- {rel_posix} ({line_count} lines)")
+            if len(sorted_matched) > MAX_BOOTSTRAPPED_SCOPE_FILES:
+                overflow = len(sorted_matched) - MAX_BOOTSTRAPPED_SCOPE_FILES
+                inventory_lines.append(
+                    f"... (+{overflow} more matched files omitted)"
+                )
+            sections.append("\n".join(inventory_lines))
+
+        return "\n\n".join(sections) + "\n"
 
     def _validate_artifact(
         self,

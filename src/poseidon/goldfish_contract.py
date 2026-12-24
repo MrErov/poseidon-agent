@@ -12,12 +12,17 @@ import yaml
 from poseidon.exceptions import ArtifactValidationError, InputValidationError
 from poseidon.types import _split_frontmatter
 
-__all__ = ["validate_goldfish_report", "validate_spec_for_goldfish"]
+__all__ = [
+    "CONTEXT_DOC_PATTERN",
+    "validate_goldfish_report",
+    "validate_spec_for_goldfish",
+]
 
 _DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_CONTEXT_DOC_PATTERN = re.compile(
+CONTEXT_DOC_PATTERN = re.compile(
     r"docs/context/[A-Za-z0-9][A-Za-z0-9_.-]*\.md"
 )
+_CONTEXT_DOC_PATTERN = CONTEXT_DOC_PATTERN
 _SECTION_HEADING_PATTERN = re.compile(r"^## ([1-8])\. \[[MO]\] ")
 _AC_PATTERN = re.compile(r"\bAC-\d+\b")
 _REQUIRED_SECTIONS = {1, 2, 3, 4, 7, 8}
