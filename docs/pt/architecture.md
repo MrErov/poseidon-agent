@@ -9,7 +9,7 @@ graph LR
     Runner --> PB["PromptBuilder<br/>memória fria · contexto · Graphify"]
     Runner --> EE["ExecutionEngine"]
     EE --> API["LiteLLM / NVIDIA NIM"]
-    EE --> CLI["Claude Code · Codex · OpenCode"]
+    EE --> CLI["Claude Code · Codex · OpenCode · Antigravity"]
     EE --> HERDR["Herdr (JSON-RPC 2.0)"]
     API --> ART["Artefatos + Status da Spec"]
     CLI --> ART
@@ -23,7 +23,7 @@ graph LR
 |-----------|----------------|
 | **[Keel Nav](https://github.com/MrErov/keel-nav)** | Define as fases, templates, gates e convenções que compõem a Memória Fria. |
 | **Poseidon Agent** | Resolve fases, isola memória, delega inferência, salva artefatos e força a máquina de estados. |
-| **NVIDIA NIM ou CLIs locais** | Executam inferência via LiteLLM ou Claude Code, Codex e OpenCode. |
+| **NVIDIA NIM ou CLIs locais** | Executam inferência via LiteLLM ou Claude Code, Codex, OpenCode e Antigravity (`agy`). |
 | **Graphify MCP** | Opcionalmente injeta contexto dinâmico de grafo de código nas Fases 1a e 1b. |
 
 ## Como Funciona
@@ -34,7 +34,7 @@ graph LR
 
 - **Memória Fria:** instruções resolvidas de `.meta-skills/` usando alias de fase ou nome exato de arquivo; fases pertencem ao projeto alvo, não ao Poseidon.
 - **Memória Quente:** nova lista de mensagens para cada chamada, sem histórico anterior.
-- **Contexto:** o conteúdo de `--context` é injetado antes de `--spec` na Memória Quente.
+- **Contexto e pré-carregamento determinístico (US-041):** um `--context` explícito é injetado verbatim antes de `--spec` na Memória Quente. Quando `--context` é omitido, a Fase 1b pré-carrega `audit_round` e os `docs/context/*.md` confinados encontrados via `CONTEXT_DOC_PATTERN`, e a Fase 4 pré-carrega `drift_round`, `goldfish_audit` e um inventário limitado de `write_scope` com limite `MAX_BOOTSTRAPPED_SCOPE_FILES` (25) caminhos/linhas sem despejar código-fonte.
 - **Auditoria Goldfish:** qualquer fase resolvida como `02-egm-goldfish-audit` exibe seu aviso de isolamento de memória e roda sem histórico.
 
 ### Aliases de fase
@@ -64,7 +64,7 @@ Escritas são atômicas (temp file + `os.replace`). Veredictos vêm só do front
 
 ### Máquina de estados da spec
 
-Transições válidas: `draft → audited`; `audited → {approved, implemented, observed}`; `approved → {implemented, observed, certified}`; `implemented → {observed, certified}`; `observed → certified`. Saltos ilegais levantam `IllegalTransitionError`. A Fase 2 requer `audited`, `approved` ou `implemented` (reentrada) antes de qualquer chamada de inferência.
+Transições válidas: `draft → audited`; `audited → {approved, implemented, observed}`; `approved → {implemented, observed, certified}`; `implemented → {observed, certified}`; `observed → certified`. Saltos ilegais levantam `IllegalTransitionError`. As Fases 2 (`tdd`, US-031), 3 (`odd`, US-034) e 4 (`drift`, US-034) impõem portões fail-closed via `verify_audit_evidence` antes de qualquer chamada de inferência, e escritas atômicas usam `tempfile.mkstemp` com atualizações top-level de frontmatter (US-035).
 
 ## Notas internas de arquitetura
 

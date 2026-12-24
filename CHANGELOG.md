@@ -4,9 +4,21 @@
 - **Single state owner and unified artifact validation (US-028)**: Poseidon owns spec lifecycle transitions; bundled skills and prompts no longer instruct agents to write spec metadata, and phase artifacts pass one strict validator before saving or transitioning.
 - **Opt-in write scope gate (US-029)**: `poseidon run --scope-gate MODE` (`off|observe|enforce`, default `off`) snapshots the workspace before execution and detects out-of-scope changes afterwards; `enforce` blocks the run and writes a rollback-compatible report.
 - **Verifiable TDD evidence (US-030)**: config `evidence_mode` (`off|warn|enforce`, default `off`) can run a declared test command, validate cited test paths and record JSON evidence linked from the run manifest; `--allow-unverified-tdd --approved-by NAME` records an explicit override.
+- **Fail-closed audit evidence gate (US-031)**: Phase 2 (`tdd`) validates the spec's `goldfish_audit` report via read-only `verify_audit_evidence(..., historical=True)` before loading cold memory or calling a model, blocking missing, unconfined, or unverified audit reports with `GateError`.
+- **Status audit evidence indicator (US-032)**: `poseidon status` appends `audit=ok|missing|invalid` per spec using read-only `verify_audit_evidence` without core, model, or OTel imports.
+- **Local Antigravity executor (US-033)**: `--executor antigravity` invokes `agy` over NDJSON `stream-json` stdin/stdout without approval flags, resolving the binary via `POSEIDON_ANTIGRAVITY_BIN`, `PATH`, or `~/.gemini/bin/agy(.exe)`.
+- **Phase 3/4 audit gates (US-034)**: Phase 3 (`odd`, `_ODD_GATE_STATUSES`) and Phase 4 (`drift`, `_DRIFT_GATE_STATUSES`) now enforce `SpecStateMachine.validate_gate` and `verify_audit_evidence` before execution.
+- **State machine hardening (US-035)**: `SpecStateMachine` uses `tempfile.mkstemp` atomic writes, top-level-only frontmatter updates, workspace-rooted `get_working_dir()` gate validation, and resets `drift_report: pending` on re-audit transitions.
+- **Manifest and checks confinement (US-036)**: `verify_run_manifest`, `historical_changes`, and `checks.py` confine `spec_path`, `config_path`, `artifact_path`, and `tdd_evidence_path` inside `root.resolve()`, rejecting unsafe segments and symlink escapes.
+- **Drift observation-blocked verdict and template compliance (US-037)**: `artifact_contract` and `PromptBuilder` accept `observation-blocked` for Phase 4 (`drift`), leaving the spec unchanged with a yellow notice; `templates/spec.template.md` now passes `validate_spec_for_goldfish`.
+- **Invalid artifact metrics classification (US-038)**: `build_run_metrics` counts both `ArtifactSaveError` and `ArtifactValidationError` under `INVALID_ARTIFACTS`.
+- **Opt-in scrubbed CLI traces and step telemetry (US-039)**: `POSEIDON_TRACE=1` writes secret-scrubbed traces (capped at `256 KiB`) to `.poseidon/traces/<run_id>.jsonl`, preserves partial stdout on `TimeoutExpired`, and emits additive `step_count` on `llm_response` for Antigravity runs.
+- **Antigravity flags, configurable CLI timeouts, and fail-closed timeout adoption (US-040)**: Antigravity passes `--disable-slash-commands` by default; `config.yaml` supports `cli_timeout_seconds` and `roles.<r>.timeout_seconds` (`role > cli_timeout_seconds > 300.0`); post-timeout runs adopt newly written valid owned artifacts fail-closed after `_kill_process_tree`, emitting `artifact_adopted_after_timeout`.
+- **Deterministic pre-turn bootstrapping for Phases 1b and 4 (US-041)**: when `--context` is omitted, Phase 1b pre-loads `audit_round` and confined referenced `docs/context/*.md` (`CONTEXT_DOC_PATTERN`), and Phase 4 pre-loads `drift_round`, `goldfish_audit`, and a bounded `write_scope` inventory (`MAX_BOOTSTRAPPED_SCOPE_FILES = 25`), preserving explicit `--context` verbatim.
 
 ### Changed
 - **Documentation**: architecture and state-machine docs now match the current Phase 2 artifact, lifecycle transitions and gate statuses.
+- **Context docs slimming (US-042)**: `docs/context/cli.md`, `docs/context/orchestrator.md`, and `docs/context/shared_kernel.md` were condensed into living contracts (`<= 5500` chars each, `-68.7%` combined) guarded by `tests/test_context_docs_budget.py`.
 
 ## [4.7.0] - 2026-12-17
 

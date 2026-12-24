@@ -12,7 +12,7 @@ Poseidon runs phases through six interchangeable executors. Choose one per run w
 | **Claude Code** | `--executor claude-code` | Prompt via stdin, `claude -p --output-format text`, uses your existing subscription |
 | **Codex** | `--executor codex` | Prompt via stdin, `codex exec -`, uses your existing subscription |
 | **OpenCode** | `--executor opencode` | Prompt via stdin, `opencode run`, `--auto` approves permissions |
-| **Antigravity** | `--executor antigravity [--model <model>]` | Prompt via stdin as `stream-json`, `agy --input-format stream-json --output-format stream-json`, uses your Google AI Pro subscription; optional model ID per role or `--model` |
+| **Antigravity** | `--executor antigravity [--model <model>]` | Prompt via stdin as `stream-json`, `agy --input-format stream-json --output-format stream-json --disable-slash-commands`, uses your Google AI Pro subscription; optional model ID per role or `--model` |
 | **Herdr runtime** | `--executor herdr` | Runs any agent above inside a **persistent terminal**: session resume, artifact ownership, per-phase timeouts, `--resume t19` |
 
 ```bash
@@ -29,9 +29,9 @@ poseidon run --phase 1b --spec specs/US-001.md --executor antigravity --model ge
 poseidon run --phase 1b --spec specs/US-001.md --executor herdr
 ```
 
-`--model` is required with `--executor api`; local executors manage their own auth. Phase subprocesses use `shell=False`, a 300 s timeout and controlled errors; notification commands use a 5 s timeout. Override binaries with `POSEIDON_CLAUDE_CODE_BIN`, `POSEIDON_CODEX_BIN`, `POSEIDON_OPENCODE_BIN` or `POSEIDON_ANTIGRAVITY_BIN`.
+`--model` is required with `--executor api`; local executors manage their own auth. Phase subprocesses use `shell=False`, controlled errors, and configurable timeouts resolved in order `roles.<r>.timeout_seconds > cli_timeout_seconds > 300.0` seconds; notification commands use a 5 s timeout. When a local CLI times out, Poseidon kills the process tree first and adopts a newly written valid artifact fail-closed (emitting `artifact_adopted_after_timeout` after semantic validation passes) without retrying; missing, stale, or invalid artifacts still raise a timeout error. Override binaries with `POSEIDON_CLAUDE_CODE_BIN`, `POSEIDON_CODEX_BIN`, `POSEIDON_OPENCODE_BIN` or `POSEIDON_ANTIGRAVITY_BIN`.
 
-**Antigravity (`antigravity` / `agy`):** Poseidon resolves `agy` from an explicit mapping, `POSEIDON_ANTIGRAVITY_BIN`, `PATH`, or `~/.gemini/bin/agy` (`agy.exe` on Windows). Prompts are written to stdin as one `{"event":"user","message":{"content":...}}` NDJSON line, so prompts never enter argv. `agy` emits NDJSON events; Poseidon reads the last `result` event and requires `status: SUCCESS` with a string `response`. Add `--model` (or a role `model` such as `gemini-4-neon-high` or `claude-sonnet-5-5-medium`) to select an Antigravity model; without a model, `agy` uses its own default. No approval flags are added: Antigravity's native permissions apply.
+**Antigravity (`antigravity` / `agy`):** Poseidon resolves `agy` from an explicit mapping, `POSEIDON_ANTIGRAVITY_BIN`, `PATH`, or `~/.gemini/bin/agy` (`agy.exe` on Windows) and always passes `--disable-slash-commands` for deterministic print-mode prompts. Prompts are written to stdin as one `{"event":"user","message":{"content":...}}` NDJSON line, so prompts never enter argv. `agy` emits NDJSON events; Poseidon reads the last `result` event and requires `status: SUCCESS` with a string `response`. Add `--model` (or a role `model` such as `gemini-4-neon-high` or `claude-sonnet-5-5-medium`, which is the single source of truth for effort tiers) to select an Antigravity model; without a model, `agy` uses its own default. No approval flags are added: Antigravity's native permissions apply.
 
 <details>
 <summary><strong>Advanced: Herdr persistent terminals</strong> — roles, timeouts, crash recovery</summary>

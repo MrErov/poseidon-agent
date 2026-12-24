@@ -13,6 +13,9 @@
 | R9 | herdr_delegator | Complex terminal lifecycle (persistent, headless, headless_in_terminal) | 947 lines with multiple execution modes; state spread across instance vars | high |
 | R10 | shared_kernel | OTLP export remains opt-in and independent from JSONL | The run-scoped buffer flushes only with `POSEIDON_OTLP_ENDPOINT`; OpenTelemetry is imported lazily and export is bounded to 5 s with one retry | low |
 | R11 | shared_kernel | Metrics export must stay best-effort, bounded and independent from traces | US-005 uses a lazy metrics-only import, one direct result-aware export, a shared monotonic 5 s deadline, bounded labels and guaranteed cleanup; failures emit one `error` without changing phase results or trace flush | low |
+| R12 | shared_kernel | Opt-in raw CLI traces (`POSEIDON_TRACE=1`) rely on pattern-based secret scrubbing and a 256 KiB cap | `write_cli_trace` redacts known keys/patterns (`[REDACTED]`) and truncates at 262,144 bytes, but custom or unstructured secrets could remain if not matching built-in patterns | low |
+| R13 | execution | Configurable local CLI timeouts (`cli_timeout_seconds`, `roles.<r>.timeout_seconds`) depend on OS process-tree kill behavior | `LocalCLIDelegator._run` invokes `taskkill /T /F` (Windows) or `os.killpg` (POSIX) on `TimeoutExpired`; orphaned grandchildren that ignore signals or inherit pipes may delay exit | low |
+| R14 | orchestrator | Post-timeout artifact adoption (`artifact_adopted_after_timeout`) relies on file mtime and validation after process termination | `LocalCLIDelegator` adopts only newly written files (`modified_since=started_at`) and `PhaseRunner._validate_artifact` enforces fail-closed semantic validation before any transition, minimizing partial-write risk | low |
 
 ## Uncovered zones
 - `src/poseidon/tui.py` — Textual TUI (16k lines, not analyzed in detail)

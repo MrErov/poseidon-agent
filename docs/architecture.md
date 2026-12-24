@@ -9,7 +9,7 @@ graph LR
     Runner --> PB["PromptBuilder<br/>cold memory · context · Graphify"]
     Runner --> EE["ExecutionEngine"]
     EE --> API["LiteLLM / NVIDIA NIM"]
-    EE --> CLI["Claude Code · Codex · OpenCode"]
+    EE --> CLI["Claude Code · Codex · OpenCode · Antigravity"]
     EE --> HERDR["Herdr (JSON-RPC 2.0)"]
     API --> ART["Artifacts + Spec status"]
     CLI --> ART
@@ -23,7 +23,7 @@ graph LR
 |-----------|----------------|
 | **[Keel Nav](https://github.com/MrErov/keel-nav)** | Defines the phases, templates, gates and conventions that make up Cold Memory. |
 | **Poseidon Agent** | Resolves phases, isolates memory, delegates inference, saves artifacts and enforces the state machine. |
-| **NVIDIA NIM or local CLIs** | Execute inference through LiteLLM or Claude Code, Codex and OpenCode. |
+| **NVIDIA NIM or local CLIs** | Execute inference through LiteLLM or Claude Code, Codex, OpenCode, and Antigravity (`agy`). |
 | **Graphify MCP** | Optionally injects dynamic code-graph context into Phases 1a and 1b. |
 
 ## How It Works
@@ -34,7 +34,7 @@ graph LR
 
 - **Cold Memory:** instructions resolved from `.meta-skills/` using a phase alias or exact filename; phases belong to the target project, not to Poseidon.
 - **Hot Memory:** a new message list for every call, with no previous history.
-- **Context:** the content of `--context` is injected before `--spec` into Hot Memory.
+- **Context & pre-turn bootstrapping (US-041):** explicit `--context` is injected verbatim before `--spec` into Hot Memory. When `--context` is omitted, Phase 1b pre-loads `audit_round` and confined `docs/context/*.md` matched via `CONTEXT_DOC_PATTERN`, and Phase 4 pre-loads `drift_round`, `goldfish_audit`, and a bounded `write_scope` inventory capped at `MAX_BOOTSTRAPPED_SCOPE_FILES` (25) paths/line counts without dumping source contents.
 - **Goldfish Audit:** any phase resolved as `02-egm-goldfish-audit` displays its memory-isolation warning and runs without history.
 
 ### Phase aliases
@@ -64,7 +64,7 @@ Writes are atomic (temp file + `os.replace`). Verdicts come only from the report
 
 ### Spec state machine
 
-Valid transitions: `draft → audited`; `audited → {approved, implemented, observed}`; `approved → {implemented, observed, certified}`; `implemented → {observed, certified}`; `observed → certified`. Illegal jumps raise `IllegalTransitionError`. Phase 2 requires `audited`, `approved`, or `implemented` (re-entry) before any inference call.
+Valid transitions: `draft → audited`; `audited → {approved, implemented, observed}`; `approved → {implemented, observed, certified}`; `implemented → {observed, certified}`; `observed → certified`. Illegal jumps raise `IllegalTransitionError`. Phases 2 (`tdd`, US-031), 3 (`odd`, US-034), and 4 (`drift`, US-034) enforce fail-closed audit gates via `verify_audit_evidence` before any inference call, and atomic writes use `tempfile.mkstemp` with top-level frontmatter updates (US-035).
 
 ## Internal architecture notes
 

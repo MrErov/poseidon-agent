@@ -13,7 +13,17 @@ export POSEIDON_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics # optiona
 pip install "poseidon-agent[otlp]"  # only needed for OTLP export
 ```
 
-Logs go to `.poseidon/logs/poseidon.log.jsonl`. With a trace endpoint, Poseidon buffers the run's correlated events and flushes them at the terminal state with a 5-second budget and one retry. With a metrics endpoint, it exports the phase duration, outcome counters, and LiteLLM token/cost usage once, also with an independent 5-second budget. Export failures never change the phase result. Local executors do not emit token or cost metrics.
+Logs go to `.poseidon/logs/poseidon.log.jsonl`. With a trace endpoint, Poseidon buffers the run's correlated events and flushes them at the terminal state with a 5-second budget and one retry. With a metrics endpoint, it exports the phase duration, outcome counters, and LiteLLM token/cost usage once, also with an independent 5-second budget. Export failures never change the phase result. Local executors do not emit token or cost metrics. For Antigravity runs, `llm_response` includes an additive `step_count` field derived from `step_update` events; when a local CLI times out after writing a valid artifact, Poseidon emits `artifact_adopted_after_timeout` after semantic validation passes.
+
+## Opt-in raw CLI traces (`POSEIDON_TRACE=1`)
+
+Capture scrubbed NDJSON traces from local CLI runs independently of `POSEIDON_LOG_JSON`:
+
+```bash
+export POSEIDON_TRACE=1
+```
+
+Traces are written atomically to `.poseidon/traces/<run_id>.jsonl` (including partial output on timeout). Secret scrubbing is best-effort (`redact_sensitive` plus pattern scrubbing replacing PEM keys, Bearer tokens, common API key prefixes, and secret assignments with `[REDACTED]`), and each trace file is capped at `256 KiB` (`262144` bytes) with a `trace_truncated` footer when truncated. Trace write failures never alter the phase result.
 
 A successful phase 1a also generates `docs/observability/grafana-dashboard.json` with eight importable Prometheus panels. See `examples/observability/README.md` for a local Collector/Prometheus/Grafana stack and import instructions. Optional policies in `config.yaml` are evaluated once against the terminal event:
 

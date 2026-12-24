@@ -13,7 +13,17 @@ export POSEIDON_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics # opciona
 pip install "poseidon-agent[otlp]"  # só necessário para export OTLP
 ```
 
-Logs vão para `.poseidon/logs/poseidon.log.jsonl`. Com endpoint de trace, Poseidon bufferiza os eventos correlacionados da execução e faz flush no estado terminal com orçamento de 5s e uma retentativa. Com endpoint de métricas, exporta duração da fase, contadores de outcome, e uso de tokens/custo LiteLLM uma vez, também com orçamento independente de 5s. Falhas de export nunca mudam o resultado da fase. Executores locais não emitem métricas de token ou custo.
+Logs vão para `.poseidon/logs/poseidon.log.jsonl`. Com endpoint de trace, Poseidon bufferiza os eventos correlacionados da execução e faz flush no estado terminal com orçamento de 5s e uma retentativa. Com endpoint de métricas, exporta duração da fase, contadores de outcome, e uso de tokens/custo LiteLLM uma vez, também com orçamento independente de 5s. Falhas de export nunca mudam o resultado da fase. Executores locais não emitem métricas de token ou custo. Em execuções com Antigravity, `llm_response` inclui um campo aditivo `step_count` calculado a partir de eventos `step_update`; quando uma CLI local atinge o timeout após gravar um artefato válido, o Poseidon emite `artifact_adopted_after_timeout` depois que a validação semântica passa.
+
+## Traces CLI brutos opt-in (`POSEIDON_TRACE=1`)
+
+Capture traces NDJSON sanitizados de execuções CLI locais independentemente de `POSEIDON_LOG_JSON`:
+
+```bash
+export POSEIDON_TRACE=1
+```
+
+Os traces são gravados atomicamente em `.poseidon/traces/<run_id>.jsonl` (incluindo saída parcial em timeout). O scrubbing de segredos é best-effort (`redact_sensitive` mais limpeza por padrões substituindo chaves PEM, tokens Bearer, prefixos comuns de API keys e atribuições sensíveis por `[REDACTED]`), e cada arquivo tem limite de `256 KiB` (`262144` bytes) com marcador `trace_truncated` quando truncado. Falhas ao gravar traces nunca alteram o resultado da fase.
 
 Uma fase 1a bem-sucedida também gera `docs/observability/grafana-dashboard.json` com oito painéis Prometheus importáveis. Veja `examples/observability/README.md` para stack local Collector/Prometheus/Grafana e instruções de import. Políticas opcionais em `config.yaml` são avaliadas uma vez contra o evento terminal:
 

@@ -31,6 +31,8 @@ poseidon run --phase 1b
 - El role se resuelve de `--role`, luego `phase_roles`, luego `default_role` en `config.yaml`, y finalmente `tester`.
 - `poseidon run` sin argumentos o con `-i` abre un wizard para fase, spec y role.
 - `poseidon status` muestra las fases, el role por defecto, el `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid` de cada spec, y si JSONL, traces y métricas están habilitados, sin imprimir valores de endpoint. `audit=ok` indica evidencia de auditoría histórica válida, `audit=missing` un reporte ausente y `audit=invalid` metadatos, ruta, ronda, reporte o veredicto inválidos.
+- Cuando se omite `--context`, la Fase 1b pre-carga determinísticamente `audit_round` y los `docs/context/*.md` referenciados, y la Fase 4 pre-carga `drift_round`, el reporte `goldfish_audit` confinado y un inventario acotado de `write_scope`. Pasar `--context` explícitamente siempre tiene prioridad.
+- Configure timeouts de CLI locales en `config.yaml` con `cli_timeout_seconds` a nivel raíz o `timeout_seconds` por rol, y habilite trazas CLI crudas redactadas con `POSEIDON_TRACE=1`.
 
 ## Comandos para power-users
 
@@ -57,6 +59,9 @@ poseidon mcp sync graphify --from opencode --to claude
 
 # Retome una fase fallada en vez de pagar de nuevo (executor API)
 poseidon run --phase 1a --spec specs/US-001.md --resume
+
+# Verificar sidecar declarativo (.checks.yaml) contra manifiestos de evidencia
+poseidon checks verify specs/US-001.spec.md --json
 
 # Retome un terminal Herdr tras un crash
 poseidon run --phase 1b --executor herdr --resume t19

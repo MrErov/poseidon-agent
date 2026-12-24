@@ -9,7 +9,7 @@ graph LR
     Runner --> PB["PromptBuilder<br/>memoria fría · contexto · Graphify"]
     Runner --> EE["ExecutionEngine"]
     EE --> API["LiteLLM / NVIDIA NIM"]
-    EE --> CLI["Claude Code · Codex · OpenCode"]
+    EE --> CLI["Claude Code · Codex · OpenCode · Antigravity"]
     EE --> HERDR["Herdr (JSON-RPC 2.0)"]
     API --> ART["Artefacts + Spec status"]
     CLI --> ART
@@ -23,7 +23,7 @@ graph LR
 |-----------|----------------|
 | **[Keel Nav](https://github.com/MrErov/keel-nav)** | Define las fases, templates, gates y convenciones que componen la Memoria Fría. |
 | **Poseidon Agent** | Resuelve fases, aísla memoria, delega inferencia, guarda artefactos y fuerza la máquina de estados. |
-| **NVIDIA NIM o CLIs locales** | Ejecutan inferencia vía LiteLLM o Claude Code, Codex y OpenCode. |
+| **NVIDIA NIM o CLIs locales** | Ejecutan inferencia vía LiteLLM o Claude Code, Codex, OpenCode y Antigravity (`agy`). |
 | **Graphify MCP** | Opcionalmente inyecta contexto dinámico de grafo de código en Fases 1a y 1b. |
 
 ## Cómo Funciona
@@ -34,7 +34,7 @@ graph LR
 
 - **Memoria Fría:** instrucciones resueltas de `.meta-skills/` usando alias de fase o nombre exacto de archivo; fases pertenecen al proyecto objetivo, no a Poseidon.
 - **Memoria Caliente:** nueva lista de mensajes para cada llamada, sin historial previo.
-- **Contexto:** el contenido de `--context` se inyecta antes de `--spec` en la Memoria Caliente.
+- **Contexto y pre-carga determinista (US-041):** un `--context` explícito se inyecta verbatim antes de `--spec` en la Memoria Caliente. Si se omite `--context`, la Fase 1b pre-carga `audit_round` y los `docs/context/*.md` confinados encontrados vía `CONTEXT_DOC_PATTERN`, y la Fase 4 pre-carga `drift_round`, `goldfish_audit` y un inventario acotado de `write_scope` con tope `MAX_BOOTSTRAPPED_SCOPE_FILES` (25) rutas/líneas sin volcar contenido de código.
 - **Auditoría Goldfish:** cualquier fase resuelta como `02-egm-goldfish-audit` muestra su aviso de aislamiento de memoria y corre sin historial.
 
 ### Aliases de fase
@@ -64,7 +64,7 @@ Escrituras son atómicas (temp file + `os.replace`). Veredictos vienen solo del 
 
 ### Máquina de estados de la spec
 
-Transiciones válidas: `draft → audited`; `audited → {approved, implemented, observed}`; `approved → {implemented, observed, certified}`; `implemented → {observed, certified}`; `observed → certified`. Saltos ilegales levantan `IllegalTransitionError`. Fase 2 requiere `audited`, `approved` o `implemented` (reingreso) antes de cualquier llamada de inferencia.
+Transiciones válidas: `draft → audited`; `audited → {approved, implemented, observed}`; `approved → {implemented, observed, certified}`; `implemented → {observed, certified}`; `observed → certified`. Saltos ilegales levantan `IllegalTransitionError`. Las Fases 2 (`tdd`, US-031), 3 (`odd`, US-034) y 4 (`drift`, US-034) imponen compuertas fail-closed mediante `verify_audit_evidence` antes de cualquier llamada de inferencia, y las escrituras atómicas usan `tempfile.mkstemp` con actualizaciones top-level de frontmatter (US-035).
 
 ## Notas internas de arquitectura
 

@@ -2,8 +2,8 @@
 
 | Context | Depends on | Depended on by | Coupling |
 |---------|-----------|----------------|----------|
-| cli | orchestrator, config, shared_kernel | — | low |
-| orchestrator | config, execution, state_machine, prompt, artifacts, model_router, shared_kernel | cli | medium |
+| cli | orchestrator, config, shared_kernel (`checks`, `evidence`), `snapshots` | — | low |
+| orchestrator | config, execution, state_machine, prompt, artifacts, model_router, shared_kernel (`goldfish_contract`, `evidence`), `scope_gate`, `snapshots` | cli | medium |
 | config | shared_kernel | cli, orchestrator, execution | low |
 | execution | shared_kernel | orchestrator | medium |
 | state_machine | shared_kernel | orchestrator, artifacts | low |
@@ -25,6 +25,10 @@
 ## Data stores
 - File system (specs/, .poseidon/, config.yaml) — All contexts
 - `.poseidon/logs/poseidon.log.jsonl` — Structured JSONL logging (utils.py) — POSEIDON_LOG_JSON=1
+- `.poseidon/traces/<run_id>.jsonl` — Opt-in scrubbed raw CLI traces (utils.py / delegator.py) — POSEIDON_TRACE=1
+- `.poseidon/evidence/` — Schema-v1 run evidence manifests (evidence.py / core.py)
+- `.poseidon/scope-gate/` — Post-hoc write-scope evaluation reports (scope_gate.py / core.py)
+- `.poseidon/snapshots/` — Content-addressed local workspace snapshots (snapshots.py)
 - `docs/observability/grafana-dashboard.json` — Static Prometheus dashboard artifact (US-003 hook; US-005 live queries)
 - ICM/Obsidian workspace root from `config.yaml workspace.root` — Exported mirror and manifest (US-004)
 - `.poseidon/sessions/` — API session resume files (core.py)
