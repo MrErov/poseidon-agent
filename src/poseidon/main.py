@@ -30,6 +30,7 @@ from poseidon.config_manager import (
     save_config,
 )
 from poseidon.console import configure_utf8_output
+from poseidon.delegator import LocalCLIDelegator
 from poseidon.doctor import (
     EXECUTOR_LABELS,
     LOCAL_EXECUTOR_BINARIES,
@@ -919,9 +920,18 @@ def run_phase(
             if executor == "herdr"
             else None
         )
+        local_delegator = (
+            LocalCLIDelegator(timeout_seconds=execution.timeout_seconds)
+            if execution.timeout_seconds is not None and executor != "herdr"
+            else None
+        )
         config_manager = ConfigManager()
         model_routing = config_manager.get_model_routing()
-        runner = PhaseRunner(herdr_delegator=herdr_delegator, model_routing=model_routing)
+        runner = PhaseRunner(
+            delegator=local_delegator,
+            herdr_delegator=herdr_delegator,
+            model_routing=model_routing,
+        )
         if resume is not None:
             if executor == "herdr":
                 content = herdr_delegator.resume(resume)

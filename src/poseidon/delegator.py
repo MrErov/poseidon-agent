@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import signal
@@ -40,17 +41,26 @@ class LocalCLIDelegator:
     _MAX_ERROR_OUTPUT = 2000
     _KILL_GRACE_SECONDS = 5.0
 
+    @staticmethod
+    def _validate_timeout_seconds(value: object) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("timeout_seconds must be greater than zero")
+        numeric = float(value)
+        if not math.isfinite(numeric) or numeric <= 0:
+            raise ValueError("timeout_seconds must be greater than zero")
+        return numeric
+
     def __init__(
         self,
         timeout_seconds: float = 300.0,
         executables: Mapping[str, str] | None = None,
     ) -> None:
-        if timeout_seconds <= 0:
-            raise ValueError("timeout_seconds must be greater than zero")
+        self._validate_timeout_seconds(timeout_seconds)
         self.timeout_seconds = timeout_seconds
         self._executables = dict(executables or {})
         self.last_artifact_path: Path | None = None
         self.last_step_count: int | None = None
+        self.adopted_after_timeout: bool = False
 
     def execute(
         self,
@@ -62,6 +72,7 @@ class LocalCLIDelegator:
         *,
         trace_root: Path | None = None,
         run_id: str | None = None,
+        timeout_seconds: float | None = None,
     ) -> str:
         """Send a prompt to the selected CLI and return its textual stdout.
 
@@ -70,6 +81,12 @@ class LocalCLIDelegator:
         """
         self.last_artifact_path = None
         self.last_step_count = None
+        self.adopted_after_timeout = False
+        effective_timeout = (
+            self.timeout_seconds
+            if timeout_seconds is None
+            else self._validate_timeout_seconds(timeout_seconds)
+        )
         normalized_cli = cli_type.strip().lower()
         if normalized_cli not in self._COMMANDS:
             supported = ", ".join(sorted(self._COMMANDS))
@@ -91,6 +108,7 @@ class LocalCLIDelegator:
                 "stream-json",
                 "--output-format",
                 "stream-json",
+                "--disable-slash-commands",
             ]
         else:
             command = [executable, "run"]
@@ -110,7 +128,10 @@ class LocalCLIDelegator:
 
         started_at = time.time()
         stdout, stderr, returncode, timed_out = self._run(
-            command, stdin_payload, normalized_cli
+            command,
+            stdin_payload,
+            normalized_cli,
+            timeout_seconds=effective_timeout,
         )
 
         if normalized_cli == "antigravity":
@@ -133,8 +154,17 @@ class LocalCLIDelegator:
                     pass
 
         if timed_out:
+            if artifact_path is not None:
+                owned = read_owned_artifact(
+                    artifact_path, phase_kind, modified_since=started_at
+                )
+                if owned is not None:
+                    path, content, _ = owned
+                    self.last_artifact_path = path
+                    self.adopted_after_timeout = True
+                    return content
             raise DelegationError(
-                f"{normalized_cli} exceeded the {self.timeout_seconds}-second timeout."
+                f"{normalized_cli} exceeded the {effective_timeout}-second timeout."
             )
 
         if returncode != 0:
@@ -271,9 +301,16 @@ class LocalCLIDelegator:
         return value
 
     def _run(
-        self, command: list[str], prompt: str, normalized_cli: str
+        self,
+        command: list[str],
+        prompt: str,
+        normalized_cli: str,
+        timeout_seconds: float | None = None,
     ) -> tuple[str, str, int, bool]:
         """Run the CLI, killing its whole process tree when it times out."""
+        effective_timeout = (
+            self.timeout_seconds if timeout_seconds is None else timeout_seconds
+        )
         popen_options: dict[str, object] = {}
         if os.name == "nt":
             popen_options["creationflags"] = getattr(
@@ -301,7 +338,7 @@ class LocalCLIDelegator:
 
         try:
             stdout, stderr = process.communicate(
-                input=prompt, timeout=self.timeout_seconds
+                input=prompt, timeout=effective_timeout
             )
         except subprocess.TimeoutExpired as exc:
             self._kill_process_tree(process)

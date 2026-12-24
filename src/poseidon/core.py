@@ -978,6 +978,21 @@ class PhaseRunner:
             if owned_path is not None:
                 artifact_path = owned_path
                 self._validate_artifact(phase_kind, content, spec_file, artifact_path)
+                if getattr(
+                    self.execution_engine.delegator, "adopted_after_timeout", False
+                ):
+                    self.console.print(
+                        f"⚠️ {executor} timed out after writing a valid artifact: "
+                        f"{self._display_path(artifact_path)}",
+                        style="yellow",
+                        markup=False,
+                    )
+                    log_event(
+                        "artifact_adopted_after_timeout",
+                        phase=phase,
+                        executor=executor,
+                        artifact_path=self._display_path(artifact_path),
+                    )
                 self.console.print(
                     f"✅ Kept the artifact written by {executor}: "
                     f"{self._display_path(artifact_path)}",

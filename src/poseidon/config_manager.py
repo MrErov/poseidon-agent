@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import tempfile
 from collections.abc import Mapping
@@ -32,6 +33,7 @@ class ExecutionConfig:
     model: str | None
     agent: str | None
     herdr: dict[str, Any]
+    timeout_seconds: float | None = None
 
 
 class ConfigManager:
@@ -55,8 +57,17 @@ class ConfigManager:
         "scope_gate",
         "scope_gate_ignore",
         "evidence_mode",
+        "cli_timeout_seconds",
     }
-    _ROLE_KEYS = {"executor", "model", "runtime", "agent", "name_prefix", "herdr"}
+    _ROLE_KEYS = {
+        "executor",
+        "model",
+        "runtime",
+        "agent",
+        "name_prefix",
+        "herdr",
+        "timeout_seconds",
+    }
     _HERDR_DEFAULTS = {
         "executable": "hc",
         "wait_timeout_seconds": 900.0,
@@ -143,6 +154,12 @@ class ConfigManager:
                 selected_role = default_role
         base_herdr = self._HERDR_DEFAULTS | dict(data.get("herdr", {}) or {})
         self._validate_herdr_settings(base_herdr)
+        cli_timeout_raw = data.get("cli_timeout_seconds")
+        cli_timeout = (
+            self._validate_timeout_seconds(cli_timeout_raw, "'cli_timeout_seconds'")
+            if cli_timeout_raw is not None
+            else None
+        )
 
         if selected_role is None:
             executor = cli_executor or "api"
@@ -155,6 +172,7 @@ class ConfigManager:
                 model=cli_model,
                 agent="claude-code" if executor == "herdr" else None,
                 herdr=base_herdr,
+                timeout_seconds=cli_timeout,
             )
 
         if selected_role not in roles:
@@ -193,13 +211,36 @@ class ConfigManager:
         # Validate and coerce herdr settings
         self._validate_herdr_settings(herdr)
 
+        role_timeout_raw = role_settings.get("timeout_seconds")
+        timeout_seconds = (
+            self._validate_timeout_seconds(
+                role_timeout_raw, f"Role '{selected_role}': 'timeout_seconds'"
+            )
+            if role_timeout_raw is not None
+            else cli_timeout
+        )
+
         return ExecutionConfig(
             role=selected_role,
             executor=executor,
             model=model,
             agent=agent,
             herdr=herdr,
+            timeout_seconds=timeout_seconds,
         )
+
+    @staticmethod
+    def _validate_timeout_seconds(value: Any, label: str) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ConfigValidationError(
+                f"{label} must be a positive finite number, got {type(value).__name__}"
+            )
+        numeric = float(value)
+        if not math.isfinite(numeric) or numeric <= 0:
+            raise ConfigValidationError(
+                f"{label} must be a positive finite number, got {value!r}"
+            )
+        return numeric
 
     def _validate_executor(self, executor: str) -> None:
         if executor not in self._VALID_EXECUTORS:
@@ -260,6 +301,12 @@ class ConfigManager:
         if herdr is not None and not isinstance(herdr, dict):
             raise ConfigValidationError(
                 f"Role '{role_name}': 'herdr' must be a mapping, got {type(herdr).__name__}"
+            )
+
+        timeout_seconds = settings.get("timeout_seconds")
+        if timeout_seconds is not None:
+            self._validate_timeout_seconds(
+                timeout_seconds, f"Role '{role_name}': 'timeout_seconds'"
             )
 
     def _validate_herdr_settings(self, herdr: dict[str, Any]) -> None:
@@ -370,6 +417,10 @@ class ConfigManager:
         if default_role is not None and not isinstance(default_role, str):
             raise ConfigValidationError("'default_role' must be a string")
 
+        cli_timeout = data.get("cli_timeout_seconds")
+        if cli_timeout is not None:
+            self._validate_timeout_seconds(cli_timeout, "'cli_timeout_seconds'")
+
         roles = data.get("roles", {})
         if not isinstance(roles, dict):
             raise ConfigError("The 'roles' section must be a mapping.")
@@ -409,6 +460,14 @@ class ConfigManager:
             if "herdr" in role_settings and not isinstance(role_settings["herdr"], dict):
                 raise ConfigValidationError(
                     f"Role '{role_name}': 'herdr' must be a mapping"
+                )
+            if (
+                "timeout_seconds" in role_settings
+                and role_settings["timeout_seconds"] is not None
+            ):
+                self._validate_timeout_seconds(
+                    role_settings["timeout_seconds"],
+                    f"Role '{role_name}': 'timeout_seconds'",
                 )
 
         phase_roles = data.get("phase_roles", {})

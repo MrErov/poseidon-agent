@@ -27,6 +27,7 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - **US-034: Phase 3/4 audit gates** — `_run_phase` also calls `self.state_machine.validate_gate` for `phase_kind == "odd"` with `_ODD_GATE_STATUSES = {"approved", "implemented"}` and `phase_kind == "drift"` with `_DRIFT_GATE_STATUSES = {"implemented", "observed"}` before `_ensure_file`, model call, session save or artifact write; `_ALLOWED_GATE_STATUSES` remains unchanged for Phase 2 (`tdd`).
 - **US-037: drift observation-blocked notice** — `_update_spec_metadata` recognizes `observation-blocked` for Phase 4 (`drift`), leaves the spec unchanged, and prints `⚠️ Drift observation blocked; the spec was not changed.` (`yellow`).
 - **US-039: opt-in CLI traces & step telemetry** — `PhaseRunner._run_phase` emits additive `step_count` on `log_event("llm_response", ...)` when `ExecutionEngine.last_step_count` is set (Antigravity `step_update` events); raw scrubbed CLI traces are written by `LocalCLIDelegator` only when `POSEIDON_TRACE=1`.
+- **US-040: fail-closed post-timeout artifact adoption** — when a local CLI times out after writing a valid owned artifact (`delegator.adopted_after_timeout is True`), `PhaseRunner._run_phase` runs `_validate_artifact` first (fail-closed on semantic errors) and only then prints a yellow warning and emits `log_event("artifact_adopted_after_timeout", phase=..., executor=..., artifact_path=...)` before keeping the artifact and updating spec metadata.
 
 ## Public interface
 - `PhaseRunner.__init__` — Accepts optional console, delegator, herdr_delegator, model_router, model_routing
@@ -65,4 +66,4 @@ PhaseRunner coordinates the full Keel Nav phase lifecycle: validates gates, load
 - **US-004 auto-export hook (certified):** adds a new integration point after `_update_spec_metadata`; requires `workspace` config from `ConfigManager`; auto-export runs `export` only (not `check`) and reads spec frontmatter after metadata transition so manifest reflects final `goldfish_audit`/`drift_report`; failure is logged via `log_event` but does not change phase outcome
 
 ## Last updated
-2026-12-23 (US-039)
+2026-12-23 (US-040)

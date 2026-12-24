@@ -149,6 +149,7 @@ class TestAntigravityDelegator:
             "stream-json",
             "--output-format",
             "stream-json",
+            "--disable-slash-commands",
             "--model",
             "gemini-4-neon-high",
         ]
@@ -180,6 +181,7 @@ class TestAntigravityDelegator:
             "stream-json",
             "--output-format",
             "stream-json",
+            "--disable-slash-commands",
         ]
 
     def test_resolves_antigravity_from_env_override(
@@ -705,6 +707,7 @@ class TestAntigravityExecution:
             "stream-json",
             "--output-format",
             "stream-json",
+            "--disable-slash-commands",
             "--model",
             "gemini-4-neon-high",
         ]
