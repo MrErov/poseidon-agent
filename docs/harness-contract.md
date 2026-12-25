@@ -151,8 +151,16 @@ Strictly non-interactive execution of any phase (`0`, `1a`, `1b`, `2`, `3`, `4`,
 
 - **Exclusions & sanitization:** raw prompts, cold memory, LLM/CLI response bodies, raw traces (`POSEIDON_TRACE=1` stays on disk), raw `config.yaml`, and URLs/secrets never enter JSON. `sanitize_run_detail` strips ANSI, redacts env OTLP/webhook URLs, any `http(s)://` URL, basic-auth URLs, and secret patterns (`scrub_text_secrets`), collapses whitespace, and caps at `500` chars. `usage` retains only finite non-negative `prompt_tokens`/`completion_tokens` (ints) and `cost_usd` (float) or `null`.
 
+## `poseidon audit`
+
+First-class non-interactive entry point for Phase 1b (`goldfish`) blind specification audits. Never calls `questionary` or the interactive wizard, and does not expose `--phase`, `--context`, `--resume`, `-i`/`--interactive`, `--scope-gate`, `--test-command`, or `--allow-unverified-tdd` (passing any disallowed flag fails natively via Click/Typer with empty `stdout`, Typer error on `stderr`, and `exit 2`).
+
+- **Allowed options:** `--spec`, `--executor`, `--model`, `--role`, `--herdr-agent`, `--debug/--no-debug`, `--force`, `--approved-by`, `--override-reason`, `--json`.
+- **Spec & confinement pre-checks (before `load_dotenv`/`ConfigManager`/`PhaseRunner`):** auto-detects `--spec` only when `specs/` contains exactly one `*.spec.md`; both explicit `--spec` and the unique auto-detected candidate must pass `resolve_confined_spec(candidate, root)`. Invalid CLI `--executor`, blank `--spec`, missing `--spec` with `0` or `> 1` specs, or unconfined/missing/symlinked specs fail closed with `exit 2` (in `--json`: canonical 19-key envelope with `error: "invalid-arguments"`, `phase: "1b"`, `executor: null`, `model: null`, `spec: null`, `run_id: null`, `duration_seconds: 0.0`, `usage: null`, `artifacts: []`, empty `stderr`).
+- **JSON contract (`--json`):** reuses the exact 19-key `schema_version: 1` canonical envelope from `poseidon run --json` (`phase: "1b"`), with identical exit codes (`0` for `audited`/`rejected`, `1` for post-precheck runtime/domain/executor errors, `2` for `invalid-arguments`/`config-invalid`) and `stderr` routing for Rich/Markdown/`--debug`/executor diagnostics.
+
 ## Phase 1b Blind Isolation & Keel Nav Variant
 
 - **Fail-closed `--resume` rejection:** Phase 1b (`1b`, `goldfish`, `02-egm-goldfish-audit`) rejects any non-None `--resume` / `resume_session` (including empty/whitespace strings) with `InputValidationError` across both `api` and `herdr` before cold memory, `MAX_AUDIT_ROUNDS`, spec preflight, session load, or model calls.
-- **`--context` escape hatch:** explicit `--context` remains supported in Phase 1b (`US-041`) as an operator escape hatch; future `poseidon audit` and harness drivers should not expose it. Context isolation is not OS sandboxing.
+- **`--context` escape hatch:** explicit `--context` remains supported in `poseidon run --phase 1b` (`US-041`) as an operator escape hatch; `poseidon audit` does not expose `--context` or `--resume`, and harness drivers should use `poseidon audit --json`. Context isolation is not OS sandboxing.
 - **Engine-owned `.meta-skills/02..05` Keel Nav variant:** bundled `.meta-skills/02..05` follow the Keel Nav protocol while delegating spec frontmatter transitions (`status`, `goldfish_audit`, `drift_report`) exclusively to `SpecStateMachine` (ADR-0001) rather than agent self-edits.

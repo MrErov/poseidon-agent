@@ -63,6 +63,9 @@ poseidon mcp sync graphify --from opencode --to claude
 # Resume a failed phase instead of paying for it again (API executor)
 poseidon run --phase 1a --spec specs/US-001.md --resume
 
+# Run a blind Goldfish audit (Phase 1b) without --context or --resume (canonical JSON optional)
+poseidon audit --spec specs/US-001.spec.md --json
+
 # Verify declarative sidecar checks (.checks.yaml) against evidence manifests
 poseidon checks verify specs/US-001.spec.md --json
 

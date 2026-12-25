@@ -1066,15 +1066,53 @@ def run_phase(
         )
         return
 
-    # Imported here so unrelated commands do not pay litellm's startup cost.
-    from poseidon.core import PhaseRunner
-
     load_dotenv()
 
     if resume is not None and not phase:
         phase = "0"
     elif interactive or not phase:
         phase, spec, role = _wizard_defaults(phase, spec, role)
+
+    _run_phase_plain(
+        phase=phase,
+        spec=spec,
+        context=context,
+        model=model,
+        executor=executor,
+        role=role,
+        herdr_agent=herdr_agent,
+        debug=debug,
+        resume=resume,
+        force=force,
+        approved_by=approved_by,
+        override_reason=override_reason,
+        scope_gate=scope_gate,
+        test_command=test_command,
+        allow_unverified_tdd=allow_unverified_tdd,
+    )
+
+
+def _run_phase_plain(
+    *,
+    phase: str,
+    spec: str | None,
+    context: str | None,
+    model: str | None,
+    executor: str | None,
+    role: str | None,
+    herdr_agent: str | None,
+    debug: bool,
+    resume: str | None,
+    force: bool,
+    approved_by: str | None,
+    override_reason: str | None,
+    scope_gate: str | None,
+    test_command: str | None,
+    allow_unverified_tdd: bool,
+) -> None:
+    """Shared non-JSON phase execution body used by ``run`` and ``audit``."""
+    # Imported here so unrelated commands do not pay litellm's startup cost.
+    from poseidon.core import PhaseRunner
 
     console = Console()
     spec = _resolve_spec_default(spec, console)
@@ -1166,6 +1204,177 @@ def run_phase(
     except PoseidonError as exc:
         error_console.print(f"[bold red]Error:[/bold red] [red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1) from None
+
+
+@app.command("audit")
+def audit_command(
+    spec: Annotated[
+        str | None,
+        typer.Option(
+            "--spec",
+            help=(
+                "Path to the spec Markdown to audit "
+                "(auto-detected only when specs/ has exactly one *.spec.md)."
+            ),
+        ),
+    ] = None,
+    executor: Annotated[
+        str | None,
+        typer.Option(
+            "--executor",
+            help="Executor: api, antigravity, claude-code, codex, opencode, or herdr.",
+        ),
+    ] = None,
+    model: Annotated[
+        str | None,
+        typer.Option(
+            "--model",
+            help="LiteLLM or local CLI model identifier.",
+        ),
+    ] = None,
+    role: Annotated[
+        str | None,
+        typer.Option("--role", help="Agent role from config.yaml."),
+    ] = None,
+    herdr_agent: Annotated[
+        str | None,
+        typer.Option("--herdr-agent", help="Agent used when executor is herdr."),
+    ] = None,
+    debug: Annotated[
+        bool,
+        typer.Option(
+            "--debug/--no-debug",
+            help="Enable JSON-RPC and terminal debug output.",
+        ),
+    ] = False,
+    force: Annotated[
+        bool,
+        typer.Option(
+            "--force",
+            help="Allow another Goldfish audit after the round limit.",
+        ),
+    ] = False,
+    approved_by: Annotated[
+        str | None,
+        typer.Option(
+            "--approved-by",
+            help="Navigator authorizing a Goldfish audit-limit override.",
+        ),
+    ] = None,
+    override_reason: Annotated[
+        str | None,
+        typer.Option(
+            "--override-reason",
+            help="Reason recorded for a Goldfish audit-limit override.",
+        ),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option(
+            "--json",
+            help=(
+                "Emit canonical schema-v1 JSON on stdout "
+                "(non-interactive; progress to stderr)."
+            ),
+        ),
+    ] = False,
+) -> None:
+    """Run a non-interactive Phase 1b (Goldfish) blind spec audit."""
+    _configure_utf8_output()
+
+    def _fail_invalid_args(detail: str) -> None:
+        if json_output:
+            _emit_run_json_and_exit(
+                build_run_payload(
+                    ok=False,
+                    exit_code=2,
+                    phase="1b",
+                    executor=None,
+                    model=None,
+                    spec=None,
+                    spec_status=None,
+                    verdict=None,
+                    gate="blocked",
+                    next_action="none",
+                    blockers=[],
+                    requires_navigator_approval=False,
+                    artifacts=[],
+                    run_id=None,
+                    duration_seconds=0.0,
+                    usage=None,
+                    error="invalid-arguments",
+                    detail=detail,
+                )
+            )
+            return
+        error_console.print(f"[bold red]Error:[/bold red] {escape(detail)}")
+        raise typer.Exit(code=2)
+
+    # Strict pre-checks BEFORE load_dotenv, ConfigManager, auto-detect, or PhaseRunner.
+    if executor is not None and executor.strip().lower() not in VALID_EXECUTORS:
+        _fail_invalid_args("invalid --executor value")
+        return
+
+    if spec is not None and not spec.strip():
+        _fail_invalid_args("--spec must not be blank")
+        return
+
+    root = get_working_dir().resolve()
+    if spec is None:
+        candidates = _discover_specs()
+        if len(candidates) != 1:
+            _fail_invalid_args(
+                "audit requires --spec when specs/ does not contain exactly one spec"
+            )
+            return
+        candidate_str = str(candidates[0])
+    else:
+        candidate_str = spec
+
+    _, spec_err = resolve_confined_spec(candidate_str, root)
+    if spec_err is not None:
+        _fail_invalid_args(build_status_error_payload(spec_err)["detail"])
+        return
+
+    if json_output:
+        _run_phase_json(
+            phase="1b",
+            spec=spec,
+            context=None,
+            model=model,
+            executor=executor,
+            role=role,
+            herdr_agent=herdr_agent,
+            debug=debug,
+            resume=None,
+            interactive=False,
+            force=force,
+            approved_by=approved_by,
+            override_reason=override_reason,
+            scope_gate=None,
+            test_command=None,
+            allow_unverified_tdd=False,
+        )
+        return
+
+    load_dotenv()
+    _run_phase_plain(
+        phase="1b",
+        spec=spec,
+        context=None,
+        model=model,
+        executor=executor,
+        role=role,
+        herdr_agent=herdr_agent,
+        debug=debug,
+        resume=None,
+        force=force,
+        approved_by=approved_by,
+        override_reason=override_reason,
+        scope_gate=None,
+        test_command=None,
+        allow_unverified_tdd=False,
+    )
 
 
 def _emit_run_json_and_exit(payload: dict[str, Any]) -> None:
