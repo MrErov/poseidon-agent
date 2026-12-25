@@ -43,7 +43,13 @@ from poseidon.doctor import (
     extended_checks,
     security_checks,
 )
-from poseidon.exceptions import GateError, InputValidationError, PoseidonError
+from poseidon.exceptions import (
+    CompletionError,
+    DelegationError,
+    GateError,
+    InputValidationError,
+    PoseidonError,
+)
 from poseidon.herdr_delegator import HerdrDelegator
 from poseidon.hygiene import apply_moves, plan_audit_archive, plan_scratch_archive
 from poseidon.lens import (
@@ -75,6 +81,14 @@ from poseidon.provision import (
     render_plan_json,
     resolve_effective_skill,
 )
+from poseidon.run_output import (
+    VALID_EXECUTORS,
+    build_run_payload,
+    canonical_phase_for_output,
+    classify_run_error,
+    confined_relative_posix,
+    render_run_json,
+)
 from poseidon.snapshots import (
     apply_rollback,
     create_snapshot,
@@ -89,6 +103,7 @@ from poseidon.status import (
     observability_status,
     render_status_json,
     resolve_confined_spec,
+    spec_status_entry,
 )
 from poseidon.utils import get_working_dir
 from poseidon.version import get_version
@@ -1019,12 +1034,41 @@ def run_phase(
             help="Allow unverified TDD evidence with --approved-by NAME.",
         ),
     ] = False,
+    json_output: Annotated[
+        bool,
+        typer.Option(
+            "--json",
+            help="Emit canonical schema-v1 JSON on stdout (non-interactive; progress to stderr).",
+        ),
+    ] = False,
 ) -> None:
     """Execute a phase through LiteLLM or a local CLI."""
+    _configure_utf8_output()
+
+    if json_output:
+        _run_phase_json(
+            phase=phase,
+            spec=spec,
+            context=context,
+            model=model,
+            executor=executor,
+            role=role,
+            herdr_agent=herdr_agent,
+            debug=debug,
+            resume=resume,
+            interactive=interactive,
+            force=force,
+            approved_by=approved_by,
+            override_reason=override_reason,
+            scope_gate=scope_gate,
+            test_command=test_command,
+            allow_unverified_tdd=allow_unverified_tdd,
+        )
+        return
+
     # Imported here so unrelated commands do not pay litellm's startup cost.
     from poseidon.core import PhaseRunner
 
-    _configure_utf8_output()
     load_dotenv()
 
     if resume is not None and not phase:
@@ -1122,6 +1166,335 @@ def run_phase(
     except PoseidonError as exc:
         error_console.print(f"[bold red]Error:[/bold red] [red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1) from None
+
+
+def _emit_run_json_and_exit(payload: dict[str, Any]) -> None:
+    typer.echo(render_run_json(payload), nl=False)
+    exit_code = int(payload["exit_code"])
+    if exit_code != 0:
+        raise typer.Exit(code=exit_code)
+
+
+def _post_run_spec_state(
+    spec_rel: str | None, root: Path
+) -> tuple[str | None, str, str, list[str], bool]:
+    if spec_rel is None:
+        return None, "pass", "none", [], False
+    resolved, err = resolve_confined_spec(spec_rel, root)
+    if err is not None or resolved is None:
+        return None, "pass", "none", [], False
+    entry = spec_status_entry(collect_spec_info(resolved, root))
+    return (
+        str(entry["status"]),
+        str(entry["gate"]),
+        str(entry["next_action"]),
+        list(entry["blockers"]),
+        bool(entry["requires_navigator_approval"]),
+    )
+
+
+def _run_phase_json(
+    *,
+    phase: str | None,
+    spec: str | None,
+    context: str | None,
+    model: str | None,
+    executor: str | None,
+    role: str | None,
+    herdr_agent: str | None,
+    debug: bool,
+    resume: str | None,
+    interactive: bool,
+    force: bool,
+    approved_by: str | None,
+    override_reason: str | None,
+    scope_gate: str | None,
+    test_command: str | None,
+    allow_unverified_tdd: bool,
+) -> None:
+    """Non-interactive ``poseidon run --json`` execution path (US-047)."""
+    root = get_working_dir().resolve()
+    phase_out = canonical_phase_for_output(phase)
+
+    def _error_payload(
+        *,
+        error_code: str,
+        exit_code: int,
+        detail: str,
+        resolved_phase: str | None = phase_out,
+        resolved_executor: str | None = None,
+        resolved_model: str | None = None,
+        effective_spec: str | None = spec,
+        run_id: str | None = None,
+        duration_seconds: float = 0.0,
+        usage: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return build_run_payload(
+            ok=False,
+            exit_code=exit_code,
+            phase=resolved_phase,
+            executor=resolved_executor,
+            model=resolved_model,
+            spec=confined_relative_posix(effective_spec, root),
+            spec_status=None,
+            verdict=None,
+            gate="blocked",
+            next_action="none",
+            blockers=[],
+            requires_navigator_approval=False,
+            artifacts=[],
+            run_id=run_id,
+            duration_seconds=duration_seconds,
+            usage=usage,
+            error=error_code,
+            detail=detail,
+        )
+
+    # Strict pre-checks BEFORE load_dotenv, wizard, ConfigManager, or spec auto-detect.
+    if interactive:
+        _emit_run_json_and_exit(
+            _error_payload(
+                error_code="invalid-arguments",
+                exit_code=2,
+                detail="--json cannot be combined with --interactive",
+            )
+        )
+        return
+
+    if phase is None or not phase.strip():
+        _emit_run_json_and_exit(
+            _error_payload(
+                error_code="invalid-arguments",
+                exit_code=2,
+                detail="--json requires --phase",
+                resolved_phase=None,
+            )
+        )
+        return
+
+    if executor is not None and executor.strip().lower() not in VALID_EXECUTORS:
+        _emit_run_json_and_exit(
+            _error_payload(
+                error_code="invalid-arguments",
+                exit_code=2,
+                detail="invalid --executor value",
+            )
+        )
+        return
+
+    load_dotenv()
+
+    try:
+        config_manager = ConfigManager()
+        execution = config_manager.resolve(
+            phase=phase,
+            role=role,
+            cli_executor=executor,
+            cli_model=model,
+        )
+        model_routing = config_manager.get_model_routing()
+    except ConfigError:
+        _emit_run_json_and_exit(
+            _error_payload(
+                error_code="config-invalid",
+                exit_code=2,
+                detail="invalid config.yaml",
+            )
+        )
+        return
+
+    resolved_executor = execution.executor
+    resolved_model = execution.model
+    selected_herdr_agent = herdr_agent or execution.agent
+    run_console = Console(stderr=True)
+    spec = _resolve_spec_default(spec, run_console)
+
+    # Imported here so unrelated commands do not pay litellm's startup cost.
+    from poseidon.core import PhaseRunner
+
+    runner: Any = None
+    resume_started: float | None = None
+    try:
+        herdr_delegator = (
+            HerdrDelegator.from_settings(execution.herdr, debug=debug)
+            if resolved_executor == "herdr"
+            else None
+        )
+        if herdr_delegator is not None:
+            herdr_delegator.console = run_console
+        local_delegator = (
+            LocalCLIDelegator(timeout_seconds=execution.timeout_seconds)
+            if execution.timeout_seconds is not None and resolved_executor != "herdr"
+            else None
+        )
+        runner = PhaseRunner(
+            console=run_console,
+            delegator=local_delegator,
+            herdr_delegator=herdr_delegator,
+            model_routing=model_routing,
+        )
+
+        if resume is not None:
+            if resolved_executor == "herdr":
+                if phase_out == "1b":
+                    raise InputValidationError(
+                        "Phase 1b (goldfish) cannot be resumed because blind "
+                        "audits require a fresh session."
+                    )
+                resume_started = time.monotonic()
+                content = herdr_delegator.resume(resume)
+                elapsed = round(max(0.0, time.monotonic() - resume_started), 3)
+                runner.console.print(Markdown(content))
+                spec_rel = confined_relative_posix(spec, root)
+                (
+                    spec_status,
+                    gate,
+                    next_action,
+                    blockers,
+                    requires_nav,
+                ) = _post_run_spec_state(spec_rel, root)
+                _emit_run_json_and_exit(
+                    build_run_payload(
+                        ok=True,
+                        exit_code=0,
+                        phase=phase_out,
+                        executor=resolved_executor,
+                        model=resolved_model,
+                        spec=spec_rel,
+                        spec_status=spec_status,
+                        verdict=None,
+                        gate=gate,
+                        next_action=next_action,
+                        blockers=blockers,
+                        requires_navigator_approval=requires_nav,
+                        artifacts=[],
+                        run_id=None,
+                        duration_seconds=elapsed,
+                        usage=None,
+                        error=None,
+                        detail=None,
+                    )
+                )
+                return
+            if resolved_executor == "api":
+                runner.run(
+                    phase=phase,
+                    spec_path=spec,
+                    model_name=resolved_model,
+                    context_path=context,
+                    executor=resolved_executor,
+                    herdr_agent=selected_herdr_agent,
+                    resume_session=resume,
+                    force=force,
+                    approved_by=approved_by,
+                    override_reason=override_reason,
+                    scope_gate=scope_gate,
+                    test_command=test_command,
+                    allow_unverified_tdd=allow_unverified_tdd,
+                )
+            else:
+                raise InputValidationError(
+                    "--resume only supported for herdr and api executors."
+                )
+        else:
+            runner.run(
+                phase=phase,
+                spec_path=spec,
+                model_name=resolved_model,
+                context_path=context,
+                executor=resolved_executor,
+                herdr_agent=selected_herdr_agent,
+                force=force,
+                approved_by=approved_by,
+                override_reason=override_reason,
+                scope_gate=scope_gate,
+                test_command=test_command,
+                allow_unverified_tdd=allow_unverified_tdd,
+            )
+    except Exception as exc:
+        if isinstance(exc, (CompletionError, DelegationError)):
+            run_console.print(
+                f"[bold red]Error:[/bold red] {escape(str(exc))}"
+            )
+        error_code, exit_code, detail = classify_run_error(exc)
+        last = getattr(runner, "last_run_result", None) if runner is not None else None
+        if isinstance(last, dict):
+            err_phase = str(last.get("phase") or phase_out or "") or None
+            err_executor = str(last.get("executor") or resolved_executor)
+            err_model = last.get("model")
+            err_run_id = last.get("run_id")
+            err_duration = float(last.get("duration_seconds") or 0.0)
+            err_usage = last.get("usage")
+        else:
+            err_phase = phase_out
+            err_executor = resolved_executor
+            err_model = resolved_model
+            err_run_id = None
+            err_duration = (
+                round(max(0.0, time.monotonic() - resume_started), 3)
+                if resume_started is not None
+                else 0.0
+            )
+            err_usage = None
+        _emit_run_json_and_exit(
+            _error_payload(
+                error_code=error_code,
+                exit_code=exit_code,
+                detail=detail,
+                resolved_phase=err_phase,
+                resolved_executor=err_executor,
+                resolved_model=err_model,
+                effective_spec=spec,
+                run_id=err_run_id,
+                duration_seconds=err_duration,
+                usage=err_usage,
+            )
+        )
+        return
+
+    last = getattr(runner, "last_run_result", None) or {}
+    final_phase = str(last.get("phase") or phase_out or "") or None
+    final_executor = str(last.get("executor") or resolved_executor)
+    final_model = last.get("model", resolved_model)
+    artifact_candidates = [
+        last.get("artifact_path"),
+        last.get("tdd_evidence_path"),
+    ]
+    artifacts = [
+        rel
+        for item in artifact_candidates
+        if (rel := confined_relative_posix(item, root)) is not None
+    ]
+    artifact_rel = confined_relative_posix(last.get("artifact_path"), root)
+    if final_phase == "1a" and artifact_rel and artifact_rel.endswith(".spec.md"):
+        spec_rel = artifact_rel
+    else:
+        spec_rel = confined_relative_posix(spec, root)
+    spec_status, gate, next_action, blockers, requires_nav = _post_run_spec_state(
+        spec_rel, root
+    )
+    _emit_run_json_and_exit(
+        build_run_payload(
+            ok=True,
+            exit_code=0,
+            phase=final_phase,
+            executor=final_executor,
+            model=final_model,
+            spec=spec_rel,
+            spec_status=spec_status,
+            verdict=last.get("verdict"),
+            gate=gate,
+            next_action=next_action,
+            blockers=blockers,
+            requires_navigator_approval=requires_nav,
+            artifacts=artifacts,
+            run_id=last.get("run_id"),
+            duration_seconds=float(last.get("duration_seconds") or 0.0),
+            usage=last.get("usage"),
+            error=None,
+            detail=None,
+        )
+    )
 
 
 @app.command("clean")

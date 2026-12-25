@@ -6,7 +6,7 @@ This document defines the stable machine-readable contract for external harnesse
 
 - Every harness JSON response includes `"schema_version": 1`.
 - Breaking changes (removing/renaming keys, narrowing allowed enum values, or changing exit-code semantics) increment `schema_version`.
-- Output is always deterministic JSON on `stdout` (`sort_keys=True`, `indent=2`, trailing newline, no ANSI codes) with empty `stderr`.
+- Output is always canonical JSON on `stdout` (`sort_keys=True`, `indent=2`, `ensure_ascii=False`, trailing newline, no ANSI codes). Read-only `poseidon status --json` keeps `stderr` empty; `poseidon run --json` routes Rich progress, notices, Markdown, and detailed executor diagnostics to `stderr` (keeping `stderr` empty on `invalid-arguments` and `config-invalid`).
 
 ## `poseidon status --json [--spec PATH]`
 
@@ -100,6 +100,56 @@ Errors emit deterministic JSON on `stdout` (empty `stderr`) with fixed static `d
 | `config-invalid` | `"invalid config.yaml"` | `config.yaml` fails parsing or validation (checked first; takes precedence over `--spec`). |
 | `spec-outside-workspace` | `"spec path is outside workspace"` | Explicit `--spec` escapes workspace root (absolute outside root, `..` traversal, or escaping symlink). |
 | `spec-not-found` | `"spec not found or not a regular file"` | Confined explicit `--spec` is missing, non-regular (e.g. directory), or contains a symlink component (symlinks are never followed). |
+
+## `poseidon run --phase <PHASE> --json [...]`
+
+Strictly non-interactive execution of any phase (`0`, `1a`, `1b`, `2`, `3`, `4`, aliases/stems/custom) across all executors (`api`, `claude-code`, `codex`, `opencode`, `antigravity`, `herdr`). Never invokes `questionary`.
+
+### Canonical 19-Key Envelope (`exit 0`, `1`, or `2`)
+
+```json
+{
+  "artifacts": ["specs/US-047.audit.1.md"],
+  "blockers": [],
+  "detail": null,
+  "duration_seconds": 1.234,
+  "error": null,
+  "executor": "claude-code",
+  "exit_code": 0,
+  "gate": "pass",
+  "model": null,
+  "next_action": "run:2",
+  "ok": true,
+  "phase": "1b",
+  "requires_navigator_approval": true,
+  "run_id": "550e8400-e29b-41d4-a716-446655440000",
+  "schema_version": 1,
+  "spec": "specs/US-047.spec.md",
+  "spec_status": "audited",
+  "usage": null,
+  "verdict": "audited"
+}
+```
+
+- **Success (`ok: true`, `exit_code: 0`):** `verdict` reports `effective_verdict` when present else `verdict` (`1b`: `audited|rejected`; `3`: `approved|observed|null`; `4`: `no-drift|drifted|drifted-accepted|observation-blocked|null`; `0`/`1a`/`2`/custom/`herdr --resume`: `null`). Goldfish `rejected`, Drift `drifted`, and `observation-blocked` return `ok: true, exit_code: 0` with post-run `spec_status`, `gate`, `next_action`, `blockers`, and `requires_navigator_approval` from `spec_status_entry` (when a confined regular non-symlink spec exists; otherwise spec-less defaults `gate: "pass"`, `next_action: "none"`, `blockers: []`, `requires_navigator_approval: false`). `artifacts` lists unique sorted confined regular non-symlink POSIX paths from `{artifact_path, tdd_evidence_path}`.
+- **`herdr --resume` (non-`1b`):** sets `run_id: null`, `artifacts: []`, `verdict: null`, `usage: null`, measured `duration_seconds`, and routes terminal Markdown to `stderr`.
+- **Errors (`ok: false`, `gate: "blocked"`, `next_action: "none"`, `blockers: []`, `requires_navigator_approval: false`, `spec_status: null`, `verdict: null`, `artifacts: []`):**
+
+| `error` | `exit_code` | `detail` | Trigger |
+|---|---|---|---|
+| `invalid-arguments` | `2` | fixed static string (`stderr` empty) | `-i`/`--interactive`, missing/blank `--phase` (even with `--resume`), or invalid CLI `--executor`. |
+| `config-invalid` | `2` | `"invalid config.yaml"` (`stderr` empty) | `config.yaml` fails parsing/validation (`executor`/`model` remain `null`). |
+| `invalid-input` | `1` | sanitized engine message | Unknown phase, missing cold memory, local `.meta-skills` symlink conflict, missing API `--model`, Phase `1b` `--resume`, unsupported `--resume` executor, preflight/audit-limit failure. |
+| `gate-blocked` | `1` | sanitized engine message | State-machine `GateError` (runs before cold-memory load). |
+| `scope-violation` | `1` | sanitized engine message | `scope_gate: enforce` violation. |
+| `tdd-evidence-failed` | `1` | sanitized engine message | `evidence_mode: enforce` TDD check failure. |
+| `policy-violation` | `1` | sanitized engine message | `policy_mode: enforce` deny rule (`preflight`/`terminal`). |
+| `artifact-invalid` | `1` | sanitized engine message | `ArtifactValidationError` or `ArtifactSaveError`. |
+| `illegal-transition` | `1` | sanitized engine message | Disallowed `SpecStateMachine` transition. |
+| `executor-failed` | `1` | `"executor execution failed"` | `CompletionError`/`DelegationError` (detailed diagnostics go to `stderr` and, when `POSEIDON_TRACE=1`, `.poseidon/traces/<run_id>.jsonl`). |
+| `internal-error` | `1` | `"unexpected run failure"` | Unexpected runtime exception. |
+
+- **Exclusions & sanitization:** raw prompts, cold memory, LLM/CLI response bodies, raw traces (`POSEIDON_TRACE=1` stays on disk), raw `config.yaml`, and URLs/secrets never enter JSON. `sanitize_run_detail` strips ANSI, redacts env OTLP/webhook URLs, any `http(s)://` URL, basic-auth URLs, and secret patterns (`scrub_text_secrets`), collapses whitespace, and caps at `500` chars. `usage` retains only finite non-negative `prompt_tokens`/`completion_tokens` (ints) and `cost_usd` (float) or `null`.
 
 ## Phase 1b Blind Isolation & Keel Nav Variant
 

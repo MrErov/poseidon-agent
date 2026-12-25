@@ -136,6 +136,8 @@ class PhaseRunner:
             self.model_router = ModelRouter(model_routing)
         else:
             self.model_router = ModelRouter(DEFAULT_MODEL_ROUTING)
+        self._last_verdict: str | None = None
+        self.last_run_result: dict[str, Any] | None = None
 
     def _session_file_path(self, phase: str, session_id: str | None = None) -> Path:
         """Get the session file path for a phase."""
@@ -203,6 +205,8 @@ class PhaseRunner:
         allow_unverified_tdd: bool = False,
     ) -> str:
         """Validate and run a phase with run correlation and an OTLP flush."""
+        self._last_verdict = None
+        self.last_run_result = None
         executor = executor.strip().lower()
         if executor != "api" and executor not in _LOCAL_EXECUTORS | {"herdr"}:
             raise InputValidationError(f"Unsupported executor: '{executor}'.")
@@ -340,6 +344,19 @@ class PhaseRunner:
                     outcome["error"] = message
                     outcome["error_type"] = "PolicyViolationError"
                     policy_violation = PolicyViolationError(message)
+            elapsed = round(max(0.0, time.monotonic() - run_started), 3)
+            self.last_run_result = {
+                "run_id": str(run_context["run_id"]),
+                "phase": str(run_context["phase_id"]),
+                "executor": str(run_context["executor"]),
+                "model": str(run_context["model"]).strip() or None,
+                "spec_path": spec_path,
+                "artifact_path": self._last_artifact_path,
+                "tdd_evidence_path": self._tdd_evidence_path,
+                "verdict": self._last_verdict,
+                "duration_seconds": elapsed,
+                "usage": getattr(self.execution_engine, "last_usage", None),
+            }
             try:
                 # Metrics have their own best-effort budget and never prevent the
                 # certified trace flush or context cleanup from running.
@@ -347,7 +364,7 @@ class PhaseRunner:
                     outcome,
                     run_context,
                     usage=getattr(self.execution_engine, "last_usage", None),
-                    duration_seconds=time.monotonic() - run_started,
+                    duration_seconds=elapsed,
                     human_override_reason=self._human_override_reason,
                 )
                 export_otlp_metrics(run_metrics)
@@ -1282,6 +1299,7 @@ class PhaseRunner:
 
         if phase_kind == "goldfish":
             verdict = self._extract_strict_verdict(report_content, "goldfish")
+            self._last_verdict = verdict
             if verdict != "audited":
                 self.console.print(
                     "⚠️ Audit rejected. The spec remains in draft.",
@@ -1313,6 +1331,7 @@ class PhaseRunner:
                 return
         elif phase_kind == "odd":
             verdict = self._extract_strict_verdict(report_content, "odd")
+            self._last_verdict = verdict
             if verdict not in {"approved", "observed"}:
                 self.console.print(
                     "✅ ODD observation saved", style="green", markup=False
@@ -1323,6 +1342,7 @@ class PhaseRunner:
             success_message = "✅ Spec updated to status: observed"
         elif phase_kind == "drift":
             verdict = self._extract_strict_verdict(report_content, "drift")
+            self._last_verdict = verdict
             if verdict == "drifted":
                 self.console.print(
                     "❌ Drift rejected. The spec cannot be certified",

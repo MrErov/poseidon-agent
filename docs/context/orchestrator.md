@@ -14,7 +14,7 @@
 
 ## Public interface
 - `PhaseRunner(console, delegator, herdr_delegator, model_router, model_routing)`
-- `PhaseRunner.run(phase, spec_path, model_name, context_path, executor, herdr_agent, cancel_event, resume_session, force=False, approved_by=None, override_reason=None, scope_gate=None, test_command=None, allow_unverified_tdd=False) -> str`
+- `PhaseRunner.run(...) -> str` (resets `_last_verdict`/`last_run_result` on entry; **US-047** populates `last_run_result` in `finally` after `run_context` init with `run_id`, `phase`, `executor`, `model`, `spec_path`, `artifact_path`, `tdd_evidence_path`, `verdict`, `duration_seconds`, `usage`)
 - `PhaseRunner._validate_artifact`, `_save_artifact`, `_update_spec_metadata`, `_write_evidence_manifest`, `_save_session` / `_load_session`
 
 ## Dependencies
@@ -35,4 +35,4 @@
 - Failure in best-effort hooks (dashboard, workspace auto-export, OTLP flush, metrics, evidence manifest, notifications) logs an error and never alters phase output or exit code; failed owned-artifact validation leaves agent-written files and spec untouched
 
 ## Last updated
-2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046)
+2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046) · 2026-12-25 (US-047)

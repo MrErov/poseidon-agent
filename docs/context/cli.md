@@ -12,7 +12,7 @@ Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry syn
 
 ## Public interface
 - `poseidon` — Typer entry point (`src/poseidon/main.py:app`)
-- `poseidon run` — Run a phase (`--phase`, `--spec`, `--context`, `--role`, `--executor`, `--model`, `--resume`, `--force`, `--approved-by`, `--override-reason`, `--scope-gate`, `--test-command`, `--allow-unverified-tdd`)
+- `poseidon run` — Run a phase (`--phase`, `--spec`, `--context`, `--role`, `--executor`, `--model`, `--resume`, `-i/--interactive`, `--json` [US-047 non-interactive canonical schema-v1 JSON via `run_output.py`, Rich/errors to `stderr`], `--force`, `--approved-by`, `--override-reason`, `--scope-gate`, `--test-command`, `--allow-unverified-tdd`)
 - `poseidon status [--json] [--spec PATH]` — Show phases, default role, `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid`, and `jsonl/traces/metrics` flags (no endpoint disclosure); `--json` emits schema-v1 harness contract (`next_action`, state-machine `gate`, sorted `blockers`, `requires_navigator_approval`, exit `0`/`2` with static safe error details)
 - `poseidon demo` / `poseidon tui` — Offline gate walkthrough / Textual TUI
 - `poseidon doctor [--strict] [--security]` — Offline environment (US-046 unified `resolve_effective_skill` across the 6 canonical skills), hygiene, and informational trust-boundary checks
@@ -41,8 +41,8 @@ Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry syn
 
 ## Gotchas / Observed tech debt
 - `src/poseidon/main.py` mixes Typer handlers and interactive wizard helpers in one large file; `--resume` supports only `herdr` and `api`
-- Read-only modules (`status.py`, `doctor.py`, `snapshots.py`, `model_catalog.py`, `lens.py`, `provision.py`) must never import `poseidon.core`, `litellm`, or OpenTelemetry, never follow symlinks, and never disclose secret values or endpoint URLs
+- Read-only/contract modules (`status.py`, `run_output.py`, `doctor.py`, `snapshots.py`, `model_catalog.py`, `lens.py`, `provision.py`) must never import `poseidon.core`, `litellm`, or OpenTelemetry, never follow symlinks, and never disclose secret values or endpoint URLs
 - `lens replay` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)`; `build.spec` must stay in parity with `provision.SKILL_FILES`
 
 ## Last updated
-2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046)
+2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046) · 2026-12-25 (US-047)
