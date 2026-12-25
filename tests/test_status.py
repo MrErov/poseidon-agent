@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
 import subprocess
 import sys
 from dataclasses import fields
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from tests.goldfish_fixtures import make_spec, write_audit_report
 from typer.testing import CliRunner
 
+import poseidon.provision as provision
 from poseidon.exceptions import GateError, PoseidonError
 from poseidon.main import app
 from poseidon.spec_state_machine import SpecStateMachine
@@ -689,6 +693,12 @@ class TestStatusJsonContract:
         skills.mkdir()
         (skills / "00-context-bootstrap.md").write_text("# phase 0\n", encoding="utf-8")
         (skills / "02-egm-goldfish-audit.md").write_text("# phase 1b\n", encoding="utf-8")
+        empty_bundle = tmp_path / "no-bundle"
+        empty_bundle.mkdir()
+        monkeypatch.setattr(provision, "_package_skills_dir", lambda: empty_bundle)
+        monkeypatch.setattr(
+            provision, "_source_checkout_skills_dir", lambda: empty_bundle
+        )
         monkeypatch.chdir(tmp_path)
 
         # 0 specs
@@ -1079,3 +1089,49 @@ class TestStatusJsonContract:
             assert "--phase 1b --executor herdr --resume" not in usage_text
             assert "--phase 2 --executor herdr --resume" in usage_text
             assert "poseidon status --json" in usage_text
+
+    def test_us046_t2_status_effective_resolution_labels_symlinks_and_schema(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_config(tmp_path)
+        skills = tmp_path / ".meta-skills"
+        skills.mkdir()
+        local_0 = skills / "00-context-bootstrap.md"
+        local_0.write_text("# local 0\n", encoding="utf-8")
+        symlink_1b = skills / "02-egm-goldfish-audit.md"
+        symlink_1b.write_text("# symlink target\n", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        original_lstat = os.lstat
+
+        def _lstat_1b_symlink(path):
+            if Path(path) == symlink_1b:
+                return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777)
+            return original_lstat(path)
+
+        monkeypatch.setattr(provision.os, "lstat", _lstat_1b_symlink)
+
+        json_res = cli.invoke(app, ["status", "--json"])
+        assert json_res.exit_code == 0, json_res.stderr
+        assert json_res.stderr == ""
+        payload = json.loads(json_res.stdout)
+        assert payload["schema_version"] == 1
+        for phase in payload["phases"]:
+            assert set(phase.keys()) == {"id", "label", "ready"}
+        ready_by_id = {p["id"]: p["ready"] for p in payload["phases"]}
+        assert ready_by_id == {
+            "0": True,
+            "1a": True,
+            "1b": False,
+            "2": True,
+            "3": True,
+            "4": True,
+        }
+
+        plain_res = cli.invoke(app, ["status"])
+        assert plain_res.exit_code == 0, plain_res.output
+        assert "ready (bundled)" in plain_res.output
+        assert "missing cold memory" in plain_res.output
+        # Phase 0 is local -> plain "ready" (not bundled)
+        lines = [line for line in plain_res.output.splitlines() if "Context Bootstrap" in line]
+        assert lines and "ready" in lines[0] and "bundled" not in lines[0]

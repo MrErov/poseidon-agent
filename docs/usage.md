@@ -2,7 +2,7 @@
 
 [English](usage.md) · [Español](es/usage.md) · [Português](pt/usage.md)
 
-Run Poseidon from the project root containing `.meta-skills/`. These examples use your existing subscription:
+Run Poseidon from your project root (repo-local `.meta-skills/` overrides take priority per file; otherwise Poseidon falls back to its bundled canonical skills automatically). These examples use your existing subscription:
 
 ```bash
 poseidon run --phase 00-context-bootstrap --executor claude-code
@@ -50,6 +50,9 @@ poseidon models check --json
 
 # Reconfigure executor (Claude Code/Codex/OpenCode/Antigravity/API) and models interactively
 poseidon config init
+
+# Non-interactive minimal config (no herdr block) + specs/ directory
+poseidon config init --minimal --executor claude-code
 
 # MCP registry: see every MCP server across your agents
 poseidon mcp list

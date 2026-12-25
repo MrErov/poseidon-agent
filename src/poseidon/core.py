@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import threading
 import time
 import uuid
@@ -52,6 +53,7 @@ from poseidon.metrics import build_run_metrics, export_otlp_metrics
 from poseidon.model_router import DEFAULT_MODEL_ROUTING, ModelRouter, ModelRouting
 from poseidon.notifications import notify_run_end
 from poseidon.prompt_builder import PromptBuilder
+from poseidon.provision import SKILL_FILES, resolve_effective_skill
 from poseidon.scope_gate import (
     builtin_scope,
     evaluate_scope,
@@ -1624,28 +1626,101 @@ class PhaseRunner:
             raise InputValidationError(
                 "A phase may contain only letters, numbers, hyphens, and underscores."
             )
-        skills_dir = get_working_dir() / ".meta-skills"
+        root = get_working_dir()
+        skills_dir = root / ".meta-skills"
         normalized_lower = normalized.lower()
         alias = _PHASE_ALIASES.get(normalized_lower)
         if alias is not None:
-            return skills_dir / alias
-        exact_file = skills_dir / f"{normalized}.md"
-        if exact_file.is_file():
-            return exact_file
-        if skills_dir.is_dir():
+            resolved, source = resolve_effective_skill(alias, root)
+            if source != "missing" and resolved is not None:
+                return resolved
+            # Fail closed immediately if a local symlink/non-regular conflict exists;
+            # only return skills_dir / alias when genuinely absent so gates run first.
             try:
-                candidates = sorted(
-                    (
-                        path
-                        for path in skills_dir.iterdir()
-                        if path.is_file() and path.suffix.lower() == ".md"
-                    ),
-                    key=lambda path: path.name.lower(),
-                )
+                dir_mode = os.lstat(skills_dir).st_mode
+            except FileNotFoundError:
+                return skills_dir / alias
             except OSError as exc:
                 raise InputValidationError(
                     f"Could not read the phases directory {skills_dir}: {exc}"
                 ) from exc
+            if stat.S_ISLNK(dir_mode) or not stat.S_ISDIR(dir_mode):
+                raise InputValidationError(
+                    f"Cold memory directory is invalid or symlinked: {skills_dir}"
+                )
+            local_alias = skills_dir / alias
+            try:
+                file_mode = os.lstat(local_alias).st_mode
+            except FileNotFoundError:
+                return local_alias
+            except OSError as exc:
+                raise InputValidationError(
+                    f"Cold memory could not be inspected for phase '{phase}': {exc}"
+                ) from exc
+            if stat.S_ISLNK(file_mode) or not stat.S_ISREG(file_mode):
+                raise InputValidationError(
+                    f"Cold memory path is invalid or symlinked for phase '{phase}': "
+                    f"{local_alias}"
+                )
+            return local_alias
+
+        local_dir_present = False
+        try:
+            dir_mode = os.lstat(skills_dir).st_mode
+        except FileNotFoundError:
+            local_dir_present = False
+        except OSError as exc:
+            raise InputValidationError(
+                f"Could not read the phases directory {skills_dir}: {exc}"
+            ) from exc
+        else:
+            if stat.S_ISLNK(dir_mode) or not stat.S_ISDIR(dir_mode):
+                raise InputValidationError(
+                    f"Cold memory directory is invalid or symlinked: {skills_dir}"
+                )
+            local_dir_present = True
+
+        if local_dir_present:
+            exact_file = skills_dir / f"{normalized}.md"
+            try:
+                exact_mode = os.lstat(exact_file).st_mode
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                raise InputValidationError(
+                    f"Cold memory could not be inspected for phase '{phase}': {exc}"
+                ) from exc
+            else:
+                if stat.S_ISLNK(exact_mode) or not stat.S_ISREG(exact_mode):
+                    raise InputValidationError(
+                        f"Cold memory path is invalid or symlinked for phase '{phase}': "
+                        f"{exact_file}"
+                    )
+                return exact_file
+
+            try:
+                entries = list(skills_dir.iterdir())
+            except OSError as exc:
+                raise InputValidationError(
+                    f"Could not read the phases directory {skills_dir}: {exc}"
+                ) from exc
+            candidates: list[Path] = []
+            for path in entries:
+                if path.suffix.lower() != ".md":
+                    continue
+                try:
+                    mode = os.lstat(path).st_mode
+                except OSError:
+                    continue
+                if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+                    continue
+                candidates.append(path)
+            candidates.sort(key=lambda path: path.name.lower())
+            exact_ci = [
+                path for path in candidates if path.stem.lower() == normalized_lower
+            ]
+            if exact_ci:
+                return exact_ci[0]
             starts_with = [
                 path
                 for path in candidates
@@ -1658,6 +1733,40 @@ class PhaseRunner:
             ]
             if contains:
                 return contains[0]
+
+        canonical_sorted = sorted(SKILL_FILES, key=str.lower)
+        exact_canonical = [
+            name
+            for name in canonical_sorted
+            if Path(name).stem.lower() == normalized_lower
+        ]
+        starts_canonical = [
+            name
+            for name in canonical_sorted
+            if Path(name).stem.lower().startswith(normalized_lower)
+        ]
+        contains_canonical = [
+            name
+            for name in canonical_sorted
+            if normalized_lower in Path(name).stem.lower()
+        ]
+        matched_canonical = (
+            exact_canonical[0]
+            if exact_canonical
+            else (
+                starts_canonical[0]
+                if starts_canonical
+                else (contains_canonical[0] if contains_canonical else None)
+            )
+        )
+        if matched_canonical is not None:
+            resolved, source = resolve_effective_skill(matched_canonical, root)
+            if source != "missing" and resolved is not None:
+                return resolved
+            raise InputValidationError(
+                f"Cold memory not found for phase '{phase}' in {skills_dir}"
+            )
+
         raise InputValidationError(
             f"Cold memory not found for phase '{phase}' in {skills_dir}"
         )

@@ -13,20 +13,14 @@ uv tool install poseidon-agent
 # No Python? Download a standalone binary from Releases:
 # https://github.com/MrErov/poseidon-agent/releases/latest
 
-# 2. Add the phase templates to your project
-#    Copy .meta-skills/ from this repository into your project root.
+# 2. Initialize minimal config.yaml (no herdr block) + specs/
+#    No local .meta-skills/ copy required: Poseidon falls back to bundled skills.
+poseidon config init --minimal --executor claude-code
+#    Or run the interactive wizard (`poseidon config init`) for codex / opencode / antigravity / api.
 
-# 3. Choose how phases run
-poseidon config init
-#   Claude Code → your Claude subscription
-#   Codex       → your ChatGPT subscription
-#   OpenCode    → your configured provider
-#   Antigravity → your Google AI Pro subscription (agy)
-#   API key     → LiteLLM (NVIDIA NIM, OpenAI, Anthropic...)
-
-# 4. Verify and run
+# 3. Verify and run
 poseidon doctor
-poseidon run -i
+poseidon run --phase 1a
 # Artifacts land in specs/.
 ```
 
@@ -59,4 +53,4 @@ NVIDIA_NIM_API_KEY=...
 
 `poseidon models list` shows routing; `poseidon models check` validates OpenCode model IDs against the local `opencode models` catalog. `antigravity` uses `agy` from PATH or `~/.gemini/bin/agy(.exe)` (override with `POSEIDON_ANTIGRAVITY_BIN`) and accepts `--model` or a role `model` for Antigravity model IDs. The API path supports 100+ providers through LiteLLM.
 
-> The `.meta-skills/` directory holds the phase templates Poseidon resolves against your project. They are defined by [Keel Nav](https://github.com/MrErov/keel-nav), and **this repository ships a complete copy**, so a fresh clone can run `poseidon status` and see all six phases as `ready`.
+> Poseidon ships bundled canonical phase templates from [Keel Nav](https://github.com/MrErov/keel-nav), so projects work immediately without copying `.meta-skills/`. Add a repo-local `.meta-skills/` directory (or run `poseidon provision apply --apply`) only when you want per-file local overrides.

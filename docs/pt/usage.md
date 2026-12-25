@@ -2,7 +2,7 @@
 
 [English](../usage.md) · [Español](../es/usage.md) · [Português](usage.md)
 
-Execute Poseidon na raiz do projeto contendo `.meta-skills/`. Estes exemplos usam sua assinatura existente:
+Execute Poseidon na raiz do seu projeto (arquivos locais em `.meta-skills/` têm prioridade por arquivo; quando ausentes, o Poseidon usa suas skills canônicas empacotadas como fallback). Estes exemplos usam sua assinatura existente:
 
 ```bash
 poseidon run --phase 00-context-bootstrap --executor claude-code
@@ -50,6 +50,9 @@ poseidon models check --json
 
 # Reconfigure executor (Claude Code/Codex/OpenCode/Antigravity/API) e modelos interativamente
 poseidon config init
+
+# Configuração mínima não interativa (sem bloco herdr) + diretório specs/
+poseidon config init --minimal --executor claude-code
 
 # Registro MCP: veja todo servidor MCP através dos seus agents
 poseidon mcp list

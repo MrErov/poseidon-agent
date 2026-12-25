@@ -1,3 +1,6 @@
+import json
+import os
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -6,6 +9,8 @@ import pytest
 from tests.goldfish_fixtures import make_report, make_spec
 from typer.testing import CliRunner
 
+import poseidon.provision as provision
+from poseidon.core import PhaseRunner
 from poseidon.main import app
 from poseidon.model_router import DEFAULT_MODEL_ROUTING
 from poseidon.version import get_version
@@ -106,6 +111,10 @@ def test_run_command_injects_context_before_spec(tmp_path: Path, monkeypatch) ->
 
 def test_cli_reports_missing_phase_in_red_error_flow(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
+    empty = tmp_path / "empty-bundle"
+    empty.mkdir()
+    monkeypatch.setattr(provision, "_package_skills_dir", lambda: empty)
+    monkeypatch.setattr(provision, "_source_checkout_skills_dir", lambda: empty)
     spec = tmp_path / "spec.md"
     spec.write_text("Especificación", encoding="utf-8")
 
@@ -407,8 +416,12 @@ def test_doctor_command_reports_ready(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_doctor_command_reports_missing_meta_skills(tmp_path: Path, monkeypatch) -> None:
-    """Test doctor command when .meta-skills is missing."""
+    """Test doctor command when neither local .meta-skills nor bundled skills exist."""
     monkeypatch.chdir(tmp_path)
+    empty = tmp_path / "empty-bundle"
+    empty.mkdir()
+    monkeypatch.setattr(provision, "_package_skills_dir", lambda: empty)
+    monkeypatch.setattr(provision, "_source_checkout_skills_dir", lambda: empty)
 
     with (
         patch("shutil.which", return_value="/usr/bin/hc"),
@@ -419,6 +432,7 @@ def test_doctor_command_reports_missing_meta_skills(tmp_path: Path, monkeypatch)
     assert result.exit_code == 1, result.output
     assert "❌" in result.output
     assert "Missing at" in result.output
+    assert "(6 missing)" in result.output
 
 
 def test_doctor_command_reports_invalid_config(tmp_path: Path, monkeypatch) -> None:
@@ -626,3 +640,137 @@ def test_cli_herdr_resume_rejected_for_phase_1b(
     assert result.stderr.strip() != ""
     herdr.resume.assert_not_called()
     herdr.execute.assert_not_called()
+
+
+# --- US-046 T-2 & T-5: doctor unified skill resolution + minimal onboarding E2E ---
+
+
+def _setup_claude_doctor_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.yaml").write_text(
+        "version: 2\ndefault_role: tester\nroles:\n  tester:\n    executor: claude-code\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("NVIDIA_NIM_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr("poseidon.main.load_dotenv", lambda *args, **kwargs: False)
+    monkeypatch.setattr(
+        "poseidon.main.shutil.which",
+        lambda name: "C:/tools/claude.exe" if name == "claude" else None,
+    )
+
+
+def _flat_table(output: str) -> str:
+    return " ".join(output.replace("│", " ").split())
+
+
+def test_us046_t2_doctor_unified_skill_resolution_matrix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1) Absent local .meta-skills -> bundled pass (exit 0)
+    ws_absent = tmp_path / "absent"
+    ws_absent.mkdir()
+    _setup_claude_doctor_env(ws_absent, monkeypatch)
+    r_absent = cli.invoke(app, ["doctor"])
+    assert r_absent.exit_code == 0, r_absent.output
+    assert "Using 6 bundled canonical skill(s)" in _flat_table(r_absent.output)
+    assert "0 canonical skills" not in _flat_table(r_absent.output)
+
+    # 2) Empty regular local .meta-skills/ -> informative bundled pass (exit 0)
+    ws_empty = tmp_path / "empty"
+    ws_empty.mkdir()
+    (ws_empty / ".meta-skills").mkdir()
+    _setup_claude_doctor_env(ws_empty, monkeypatch)
+    r_empty = cli.invoke(app, ["doctor"])
+    assert r_empty.exit_code == 0, r_empty.output
+    assert (
+        "Using 6 bundled canonical skill(s) (local .meta-skills/ has 0 canonical skills)"
+        in _flat_table(r_empty.output)
+    )
+
+    # 3) Partial local .meta-skills/ (2 canonical + 1 custom) -> L+B=6 pass (exit 0)
+    ws_partial = tmp_path / "partial"
+    ws_partial.mkdir()
+    partial_skills = ws_partial / ".meta-skills"
+    partial_skills.mkdir()
+    (partial_skills / "00-context-bootstrap.md").write_text("# 0", encoding="utf-8")
+    (partial_skills / "02-egm-goldfish-audit.md").write_text("# 1b", encoding="utf-8")
+    (partial_skills / "99-custom.md").write_text("# extra", encoding="utf-8")
+    _setup_claude_doctor_env(ws_partial, monkeypatch)
+    r_partial = cli.invoke(app, ["doctor"])
+    assert r_partial.exit_code == 0, r_partial.output
+    assert "Found 2 local + 4 bundled skill file(s)" in _flat_table(r_partial.output)
+
+    # 4) All 6 canonical local -> Found 6 local skill file(s) (exit 0)
+    ws_full = tmp_path / "full"
+    ws_full.mkdir()
+    full_skills = ws_full / ".meta-skills"
+    full_skills.mkdir()
+    for name in provision.SKILL_FILES:
+        (full_skills / name).write_text(f"# {name}", encoding="utf-8")
+    _setup_claude_doctor_env(ws_full, monkeypatch)
+    r_full = cli.invoke(app, ["doctor"])
+    assert r_full.exit_code == 0, r_full.output
+    assert "Found 6 local skill file(s)" in _flat_table(r_full.output)
+
+    # 5) Local symlink conflict on 1 skill -> fail closed (exit 1, M=1 missing)
+    conflict_file = partial_skills / "02-egm-goldfish-audit.md"
+    _setup_claude_doctor_env(ws_partial, monkeypatch)
+    original_lstat = os.lstat
+
+    def _lstat_conflict(path):
+        if Path(path) == conflict_file:
+            return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777)
+        return original_lstat(path)
+
+    monkeypatch.setattr(provision.os, "lstat", _lstat_conflict)
+    r_conflict = cli.invoke(app, ["doctor"])
+    assert r_conflict.exit_code == 1, r_conflict.output
+    assert "Missing at" in _flat_table(r_conflict.output)
+    assert "(1 missing)" in _flat_table(r_conflict.output)
+
+
+def test_us046_t5_minimal_onboarding_e2e_empty_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("NVIDIA_NIM_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr("poseidon.main.load_dotenv", lambda *args, **kwargs: False)
+    monkeypatch.setattr(
+        "poseidon.main.shutil.which",
+        lambda name: "C:/tools/claude.exe" if name == "claude" else None,
+    )
+
+    init_res = cli.invoke(
+        app, ["config", "init", "--minimal", "--executor", "claude-code"]
+    )
+    assert init_res.exit_code == 0, init_res.output
+    assert (tmp_path / "config.yaml").is_file()
+    assert (tmp_path / "specs").is_dir()
+    cfg_text = (tmp_path / "config.yaml").read_text(encoding="utf-8")
+    assert "herdr" not in cfg_text
+    assert "model_routing" not in cfg_text
+
+    status_res = cli.invoke(app, ["status", "--json"])
+    assert status_res.exit_code == 0, status_res.stderr
+    assert status_res.stderr == ""
+    payload = json.loads(status_res.stdout)
+    assert payload["schema_version"] == 1
+    assert all(p["ready"] is True for p in payload["phases"])
+    assert len(payload["phases"]) == 6
+
+    doc_res = cli.invoke(app, ["doctor"])
+    assert doc_res.exit_code == 0, doc_res.output
+
+    delegator = Mock()
+    delegator.execute.return_value = "---\nstatus: draft\n---\n# Generated Spec"
+    runner = PhaseRunner(delegator=delegator)
+    out = runner.run("1a", None, executor="claude-code")
+    assert "Generated Spec" in out
+    bundled_1a = (
+        Path(__file__).resolve().parents[1] / ".meta-skills" / "01-sdd-spec-writer.md"
+    ).read_text(encoding="utf-8")
+    assert bundled_1a.splitlines()[0] in delegator.execute.call_args.args[0]

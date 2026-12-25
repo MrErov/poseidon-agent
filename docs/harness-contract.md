@@ -51,7 +51,7 @@ Read-only inspection of workspace phases, observability flags (never endpoint va
 
 ### Ordering and Field Formats
 
-- `phases[]`: fixed canonical order `("0", "1a", "1b", "2", "3", "4")`. `ready: bool` reflects whether `.meta-skills/<file>` exists as a regular file.
+- `phases[]`: fixed canonical order `("0", "1a", "1b", "2", "3", "4")`. `ready: bool` reflects unified effective resolution (local regular non-symlink `.meta-skills/<file>` first, then bundled canonical skills when absent; local symlinks or non-regular conflicts fail closed as `ready: false`). Exact object keys remain `{"id", "label", "ready"}`.
 - `specs[]`: sorted lexicographically by `path`. When `--spec PATH` is given, `specs[]` contains only that single confined regular file (accepted inside or outside `specs/`).
 - `path`: workspace-relative POSIX string (`/` separators, no leading `./` or `/`).
 - `blockers[]`: lexicographically sorted list of state-machine blocker codes.

@@ -4,7 +4,7 @@
 `PhaseRunner` coordinates the Keel Nav phase lifecycle: validates preflight/audit gates, bootstraps deterministic context, builds prompts, delegates execution via `ExecutionEngine`, enforces post-hoc integrity checks, validates/saves artifacts, transitions spec state, and emits telemetry/evidence.
 
 ## Responsibilities
-- Resolve phase cold memory from `.meta-skills/` and enforce Goldfish round limits (`MAX_AUDIT_ROUNDS = 3`; `--force` bypass requires non-blank `approved_by` and records `human_override` provenance) plus **US-044** fail-closed rejection of `resume_session is not None` on Phase 1b (`goldfish`) before cold memory, audit limits, preflight, sessions, or model calls
+- Resolve phase cold memory via **US-046** unified local-first `.meta-skills/` + bundled `provision.resolve_effective_skill` fallback (failing closed on local symlinks/non-regular conflicts; preserving gate-before-cold-memory for absent aliases), enforce Goldfish round limits (`MAX_AUDIT_ROUNDS = 3`; `--force` bypass requires non-blank `approved_by` and records `human_override` provenance), and **US-044** reject `resume_session is not None` on Phase 1b fail-closed before cold memory, audit limits, preflight, sessions, or model calls
 - Enforce fail-closed audit gates before cold-memory load or model calls: **US-031** Phase 2 (`tdd`, `_ALLOWED_GATE_STATUSES`) and **US-034** Phase 3 (`odd`, `_ODD_GATE_STATUSES = {"approved", "implemented"}`) and Phase 4 (`drift`, `_DRIFT_GATE_STATUSES = {"implemented", "observed"}`) call `SpecStateMachine.validate_gate` → read-only `verify_audit_evidence(Path(spec_path), root=get_working_dir(), today=date.today())` with `historical=True`
 - Run deterministic Phase 1b spec preflight (`validate_spec_for_goldfish`) before execution; **US-041** deterministic pre-turn bootstrapping when `--context` is omitted (preserving explicit `--context` verbatim): Phase 1b pre-loads `audit_round` and confined referenced `docs/context/*.md` via `goldfish_contract.CONTEXT_DOC_PATTERN`; Phase 4 pre-loads `drift_round`, confined `goldfish_audit`, and a read-only `write_scope` inventory skipping `poseidon.snapshots.EXCLUDED_DIRS`, `.env*`, and symlinks, capped at `MAX_BOOTSTRAPPED_SCOPE_FILES` (25) without dumping source contents
 - Execute via `ExecutionEngine` (`api`, local CLIs, `herdr`), save API resume sessions, and emit **US-039** additive `step_count` on `log_event("llm_response", ...)` (raw scrubbed traces written only when `POSEIDON_TRACE=1`)
@@ -35,4 +35,4 @@
 - Failure in best-effort hooks (dashboard, workspace auto-export, OTLP flush, metrics, evidence manifest, notifications) logs an error and never alters phase output or exit code; failed owned-artifact validation leaves agent-written files and spec untouched
 
 ## Last updated
-2026-12-24 (US-042) · 2026-12-24 (US-044)
+2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046)

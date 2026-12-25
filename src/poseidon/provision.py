@@ -11,7 +11,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from poseidon.config_manager import (
     ConfigError,
@@ -54,6 +54,8 @@ __all__ = [
     "render_apply_json",
     "render_plan",
     "render_plan_json",
+    "resolve_bundled_skill",
+    "resolve_effective_skill",
 ]
 
 
@@ -149,19 +151,68 @@ def _source_checkout_skills_dir() -> Path:
     return Path(__file__).resolve().parents[2] / _SKILLS_DIR
 
 
-def _read_canonical_skill(name: str) -> bytes:
+def resolve_bundled_skill(name: str) -> Path | None:
+    """Resolve one canonical bundled skill without following symlinks."""
+    if name not in SKILL_FILES:
+        return None
     for base in (_package_skills_dir(), _source_checkout_skills_dir()):
+        try:
+            base_mode = os.lstat(base).st_mode
+        except OSError:
+            continue
+        if stat.S_ISLNK(base_mode) or not stat.S_ISDIR(base_mode):
+            continue
         path = base / name
         try:
             mode = os.lstat(path).st_mode
         except OSError:
             continue
-        if not stat.S_ISREG(mode):
+        if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
             continue
+        return path
+    return None
+
+
+def resolve_effective_skill(
+    name: str, root: Path
+) -> tuple[Path | None, Literal["local", "bundled", "missing"]]:
+    """Resolve one canonical skill: local regular non-symlink first, bundled only on ENOENT."""
+    if name not in SKILL_FILES:
+        return None, "missing"
+
+    local_dir = root / _SKILLS_DIR
+    try:
+        dir_mode = os.lstat(local_dir).st_mode
+    except FileNotFoundError:
+        bundled = resolve_bundled_skill(name)
+        return (bundled, "bundled") if bundled is not None else (None, "missing")
+    except OSError:
+        return None, "missing"
+
+    if stat.S_ISLNK(dir_mode) or not stat.S_ISDIR(dir_mode):
+        return None, "missing"
+
+    local_file = local_dir / name
+    try:
+        file_mode = os.lstat(local_file).st_mode
+    except FileNotFoundError:
+        bundled = resolve_bundled_skill(name)
+        return (bundled, "bundled") if bundled is not None else (None, "missing")
+    except OSError:
+        return None, "missing"
+
+    if stat.S_ISLNK(file_mode) or not stat.S_ISREG(file_mode):
+        return None, "missing"
+    return local_file, "local"
+
+
+def _read_canonical_skill(name: str) -> bytes:
+    path = resolve_bundled_skill(name)
+    if path is not None:
         try:
             return _read_bytes(path)
         except OSError:
-            continue
+            pass
     raise ProvisionError("canonical skills unavailable")
 
 

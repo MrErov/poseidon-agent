@@ -15,9 +15,9 @@ Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry syn
 - `poseidon run` — Run a phase (`--phase`, `--spec`, `--context`, `--role`, `--executor`, `--model`, `--resume`, `--force`, `--approved-by`, `--override-reason`, `--scope-gate`, `--test-command`, `--allow-unverified-tdd`)
 - `poseidon status [--json] [--spec PATH]` — Show phases, default role, `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid`, and `jsonl/traces/metrics` flags (no endpoint disclosure); `--json` emits schema-v1 harness contract (`next_action`, state-machine `gate`, sorted `blockers`, `requires_navigator_approval`, exit `0`/`2` with static safe error details)
 - `poseidon demo` / `poseidon tui` — Offline gate walkthrough / Textual TUI
-- `poseidon doctor [--strict] [--security]` — Offline environment, hygiene, and informational trust-boundary checks
+- `poseidon doctor [--strict] [--security]` — Offline environment (US-046 unified `resolve_effective_skill` across the 6 canonical skills), hygiene, and informational trust-boundary checks
 - `poseidon clean [--apply]` — Archive superseded audits and root scratch files to `.poseidon/archive/`
-- `poseidon config init` / `poseidon mcp list|sync` — Config wizard / MCP registry sync
+- `poseidon config init [--minimal --executor <cli>] [--path PATH] [--force]` / `poseidon mcp list|sync` — Interactive wizard or US-046 non-interactive minimal config (no `herdr`/`model_routing`, creates `specs/`, fail-closed `os.lstat` pre-checks) / MCP registry sync
 - `poseidon models list|check [--json] [--agents-dir PATH]` — Role routing and `opencode models` catalog check (exit 0/1/2)
 - `poseidon checks verify <spec> [--manifest PATH] [--json]` — Declarative `.checks.yaml` sidecar verification (exit 0/1/2)
 - `poseidon workspace init|export [--force]|check` — Opt-in ICM/Obsidian mirror outside repo
@@ -45,4 +45,4 @@ Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry syn
 - `lens replay` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)`; `build.spec` must stay in parity with `provision.SKILL_FILES`
 
 ## Last updated
-2026-12-24 (US-042) · 2026-12-24 (US-044)
+2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046)

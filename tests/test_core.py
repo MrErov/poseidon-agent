@@ -1,3 +1,5 @@
+import os
+import stat
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,6 +9,7 @@ import pytest
 from rich.console import Console
 from tests.goldfish_fixtures import make_report, make_spec, write_audit_report
 
+import poseidon.provision as provision
 from poseidon.core import GateError, InputValidationError, PhaseRunner
 from poseidon.spec_state_machine import SpecStateMachine
 
@@ -414,6 +417,10 @@ def test_missing_phase_stops_before_calling_litellm(
 ) -> None:
     spec_file = tmp_path / "spec.md"
     spec_file.write_text("Especificación", encoding="utf-8")
+    empty = tmp_path / "no-bundle"
+    empty.mkdir()
+    monkeypatch.setattr(provision, "_package_skills_dir", lambda: empty)
+    monkeypatch.setattr(provision, "_source_checkout_skills_dir", lambda: empty)
     runner = _runner(tmp_path, monkeypatch, StringIO())
 
     with patch("poseidon.core.litellm.completion") as completion:
@@ -1281,3 +1288,145 @@ def test_herdr_reconciles_agent_edited_spec_with_owned_report(
     assert herdr.execute.call_args.kwargs["artifact_path"].name == "US-001.audit.2.md"
     assert len(list(report.parent.glob("US-001.audit.*.md"))) == 1
     assert "Do not change 'status'" in herdr.execute.call_args.args[0]
+
+
+# --- US-046 T-1 & T-5: bundled fallback, local override, symlink fail-closed ---
+
+
+@pytest.mark.parametrize(
+    ("phase", "expected_name"),
+    [
+        ("0", "00-context-bootstrap.md"),
+        ("00", "00-context-bootstrap.md"),
+        ("context", "00-context-bootstrap.md"),
+        ("1a", "01-sdd-spec-writer.md"),
+        ("spec", "01-sdd-spec-writer.md"),
+        ("1b", "02-egm-goldfish-audit.md"),
+        ("goldfish", "02-egm-goldfish-audit.md"),
+        ("2", "03-tdd-cycle.md"),
+        ("tdd", "03-tdd-cycle.md"),
+        ("3", "04-odd-vertical-slice.md"),
+        ("odd", "04-odd-vertical-slice.md"),
+        ("4", "05-drift-control.md"),
+        ("drift", "05-drift-control.md"),
+        ("00-context-bootstrap", "00-context-bootstrap.md"),
+        ("03-tdd-cycle.md", "03-tdd-cycle.md"),
+        ("03", "03-tdd-cycle.md"),
+        ("EGM", "02-egm-goldfish-audit.md"),
+    ],
+)
+def test_us046_t1_resolve_phase_file_falls_back_to_bundled_skills(
+    phase: str,
+    expected_name: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner = _runner(tmp_path, monkeypatch, StringIO())
+    resolved = runner._resolve_phase_file(phase)
+    assert resolved.name == expected_name
+    assert resolved.is_file()
+    assert not resolved.is_relative_to(tmp_path)
+
+
+def test_us046_t1_resolve_phase_file_prefers_local_override_per_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = _runner(tmp_path, monkeypatch, StringIO())
+    local_dir = tmp_path / ".meta-skills"
+    local_dir.mkdir()
+    local_1b = local_dir / "02-egm-goldfish-audit.md"
+    local_1b.write_text("local override 1b", encoding="utf-8")
+
+    assert runner._resolve_phase_file("1b") == local_1b
+    resolved_1a = runner._resolve_phase_file("1a")
+    assert resolved_1a.name == "01-sdd-spec-writer.md"
+    assert not resolved_1a.is_relative_to(tmp_path)
+
+
+def test_us046_t1_resolve_phase_file_local_symlink_fails_closed_for_alias_and_non_alias(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = _runner(tmp_path, monkeypatch, StringIO())
+    local_dir = tmp_path / ".meta-skills"
+    local_dir.mkdir()
+    local_1b = local_dir / "02-egm-goldfish-audit.md"
+    local_1b.write_text("symlink target content", encoding="utf-8")
+    spec_file = tmp_path / "spec.md"
+    spec_file.write_text("---\nstatus: draft\n---\n", encoding="utf-8")
+
+    original_lstat = os.lstat
+
+    def _lstat_file_symlink(path):
+        if Path(path) == local_1b:
+            return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777)
+        return original_lstat(path)
+
+    monkeypatch.setattr(provision.os, "lstat", _lstat_file_symlink)
+    monkeypatch.setattr("poseidon.core.os.lstat", _lstat_file_symlink)
+
+    # Alias path must fail closed immediately (never pass symlink to _ensure_file)
+    with pytest.raises(InputValidationError):
+        runner._resolve_phase_file("1b")
+    with patch("poseidon.core.litellm.completion") as completion:
+        with pytest.raises(InputValidationError):
+            runner.run("1b", str(spec_file), "modelo")
+    completion.assert_not_called()
+
+    # Non-alias exact stem and flexible token must fail closed and stop on first match
+    with pytest.raises(InputValidationError):
+        runner._resolve_phase_file("02-egm-goldfish-audit")
+    with pytest.raises(InputValidationError):
+        runner._resolve_phase_file("egm")
+    # "0" would match 00 first (not symlinked), whereas "02" matches 02 first -> fail closed
+    with pytest.raises(InputValidationError):
+        runner._resolve_phase_file("02")
+
+    # Symlinked .meta-skills directory itself fails closed for both alias and non-alias
+    def _lstat_dir_symlink(path):
+        if Path(path) == local_dir:
+            return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777)
+        return original_lstat(path)
+
+    monkeypatch.setattr(provision.os, "lstat", _lstat_dir_symlink)
+    monkeypatch.setattr("poseidon.core.os.lstat", _lstat_dir_symlink)
+
+    with pytest.raises(InputValidationError):
+        runner._resolve_phase_file("1a")
+    with pytest.raises(InputValidationError):
+        runner._resolve_phase_file("01-sdd-spec-writer")
+
+
+def test_us046_t1_gate_still_runs_before_cold_memory_when_bundle_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    empty = tmp_path / "empty-bundle"
+    empty.mkdir()
+    monkeypatch.setattr(provision, "_package_skills_dir", lambda: empty)
+    monkeypatch.setattr(provision, "_source_checkout_skills_dir", lambda: empty)
+    spec_file = tmp_path / "spec.md"
+    spec_file.write_text("---\nstatus: draft\n---\n# Draft", encoding="utf-8")
+    runner = _runner(tmp_path, monkeypatch, StringIO())
+
+    with patch("poseidon.core.litellm.completion") as completion:
+        with pytest.raises(GateError, match="GATEKEEPER BLOCKED THE PHASE"):
+            runner.run("2", str(spec_file), "modelo")
+    completion.assert_not_called()
+
+
+def test_us046_t5_runner_injects_bundled_spec_writer_in_empty_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    delegator = Mock()
+    delegator.execute.return_value = "---\nstatus: draft\n---\n# Spec"
+    runner = PhaseRunner(console=_console(StringIO()), delegator=delegator)
+
+    out = runner.run("1a", None, executor="claude-code")
+
+    assert "status: draft" in out
+    delegator.execute.assert_called_once()
+    prompt_text = delegator.execute.call_args.args[0]
+    bundled_text = (
+        Path(__file__).resolve().parents[1] / ".meta-skills" / "01-sdd-spec-writer.md"
+    ).read_text(encoding="utf-8")
+    assert bundled_text.splitlines()[0] in prompt_text

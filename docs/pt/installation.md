@@ -15,7 +15,7 @@
 # Configuração padrão gerada (`executor: api`, provedores LiteLLM)
 uv tool install "poseidon-agent[api]"
 
-# Apenas CLI local (Claude Code, Codex, OpenCode ou Antigravity via --executor ou `poseidon config init`)
+# Apenas CLI local (Claude Code, Codex, OpenCode ou Antigravity via `poseidon config init --minimal --executor <cli>`)
 uv tool install poseidon-agent
 ```
 

@@ -139,3 +139,18 @@ def test_t2_missing_bundle_and_source_raises_canonical_error(
     repo.mkdir()
     with pytest.raises(ProvisionError, match="^canonical skills unavailable$"):
         build_plan(repo, which=lambda _: None)
+
+
+def test_us046_t1_frozen_layout_resolve_bundled_skill_prefers_meipass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package_dir = tmp_path / "_MEIPASS" / "poseidon"
+    package_dir.mkdir(parents=True)
+    frozen_module = package_dir / "provision.py"
+    frozen_module.write_text("# frozen\n", encoding="utf-8")
+    _copy_skills(package_dir / ".meta-skills")
+    _copy_skills(tmp_path / ".meta-skills", b"source checkout\n")
+    monkeypatch.setattr(provision, "__file__", str(frozen_module))
+
+    resolved = provision.resolve_bundled_skill("02-egm-goldfish-audit.md")
+    assert resolved == package_dir / ".meta-skills" / "02-egm-goldfish-audit.md"

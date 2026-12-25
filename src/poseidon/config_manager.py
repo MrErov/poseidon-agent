@@ -640,6 +640,33 @@ _DEFAULT_PHASE_ROLES = {
     4: "architect",
 }
 
+MINIMAL_EXECUTORS: tuple[str, ...] = (
+    "claude-code",
+    "codex",
+    "opencode",
+    "antigravity",
+    "api",
+)
+
+
+def create_minimal_config(executor: str) -> dict[str, Any]:
+    """Build a minimal valid config mapping without Herdr or optional blocks."""
+    normalized = executor.strip().lower()
+    if normalized not in MINIMAL_EXECUTORS:
+        allowed = ", ".join(MINIMAL_EXECUTORS)
+        raise ConfigValidationError(
+            f"Unsupported executor '{executor}' for --minimal. Valid: {allowed}"
+        )
+    return {
+        "version": 2,
+        "default_role": ConfigManager.DEFAULT_ROLE,
+        "roles": {
+            "architect": {"executor": normalized},
+            "tester": {"executor": normalized},
+        },
+        "phase_roles": dict(_DEFAULT_PHASE_ROLES),
+    }
+
 
 def create_default_config(
     existing: Mapping[str, Any] | None = None,

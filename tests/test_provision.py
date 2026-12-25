@@ -443,3 +443,133 @@ def test_t6_wheel_contains_canonical_skills(tmp_path: Path) -> None:
             member = f"poseidon/.meta-skills/{name}"
             assert member in names
             assert archive.read(member) == (REPO_ROOT / ".meta-skills" / name).read_bytes()
+
+
+# --- US-046 T-1: resolve_bundled_skill & resolve_effective_skill ---
+
+
+def test_us046_t1_resolve_bundled_and_effective_allowlist(tmp_path: Path) -> None:
+    assert "resolve_bundled_skill" in provision.__all__
+    assert "resolve_effective_skill" in provision.__all__
+
+    for bad in ("../00-context-bootstrap.md", "custom.md", "", "00-context-bootstrap"):
+        assert provision.resolve_bundled_skill(bad) is None
+        assert provision.resolve_effective_skill(bad, tmp_path) == (None, "missing")
+
+
+def test_us046_t1_resolve_bundled_prefers_package_and_skips_symlink_to_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pkg_dir = tmp_path / "pkg" / ".meta-skills"
+    src_dir = tmp_path / "src" / ".meta-skills"
+    pkg_dir.mkdir(parents=True)
+    src_dir.mkdir(parents=True)
+    pkg_file = pkg_dir / "02-egm-goldfish-audit.md"
+    src_file = src_dir / "02-egm-goldfish-audit.md"
+    pkg_file.write_text("pkg", encoding="utf-8")
+    src_file.write_text("src", encoding="utf-8")
+    monkeypatch.setattr(provision, "_package_skills_dir", lambda: pkg_dir)
+    monkeypatch.setattr(provision, "_source_checkout_skills_dir", lambda: src_dir)
+
+    assert provision.resolve_bundled_skill("02-egm-goldfish-audit.md") == pkg_file
+
+    # Symlinked file in package dir must be rejected and fall through to checkout dir
+    original_lstat = os.lstat
+
+    def _lstat_pkg_file_symlink(path):
+        if Path(path) == pkg_file:
+            return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777)
+        return original_lstat(path)
+
+    monkeypatch.setattr(provision.os, "lstat", _lstat_pkg_file_symlink)
+    assert provision.resolve_bundled_skill("02-egm-goldfish-audit.md") == src_file
+
+    # Symlinked package dir itself must also be skipped to checkout dir
+    def _lstat_pkg_dir_symlink(path):
+        if Path(path) == pkg_dir:
+            return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777)
+        return original_lstat(path)
+
+    monkeypatch.setattr(provision.os, "lstat", _lstat_pkg_dir_symlink)
+    assert provision.resolve_bundled_skill("02-egm-goldfish-audit.md") == src_file
+
+    # Both symlinked -> None
+    def _lstat_both_symlink(path):
+        if Path(path) in {pkg_file, src_file}:
+            return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777)
+        return original_lstat(path)
+
+    monkeypatch.setattr(provision.os, "lstat", _lstat_both_symlink)
+    assert provision.resolve_bundled_skill("02-egm-goldfish-audit.md") is None
+
+
+def test_us046_t1_resolve_effective_skill_local_bundled_and_fail_closed_symlinks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle_dir = tmp_path / "bundle" / ".meta-skills"
+    bundle_dir.mkdir(parents=True)
+    bundled_file = bundle_dir / "01-sdd-spec-writer.md"
+    bundled_file.write_text("bundled", encoding="utf-8")
+    monkeypatch.setattr(provision, "_package_skills_dir", lambda: bundle_dir)
+    monkeypatch.setattr(provision, "_source_checkout_skills_dir", lambda: tmp_path / "none")
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    # Absent local .meta-skills -> bundled
+    assert provision.resolve_effective_skill("01-sdd-spec-writer.md", repo) == (
+        bundled_file,
+        "bundled",
+    )
+
+    # Empty local .meta-skills -> bundled
+    local_dir = repo / ".meta-skills"
+    local_dir.mkdir()
+    assert provision.resolve_effective_skill("01-sdd-spec-writer.md", repo) == (
+        bundled_file,
+        "bundled",
+    )
+
+    # Local regular file overrides bundled
+    local_file = local_dir / "01-sdd-spec-writer.md"
+    local_file.write_text("local override", encoding="utf-8")
+    assert provision.resolve_effective_skill("01-sdd-spec-writer.md", repo) == (
+        local_file,
+        "local",
+    )
+
+    # Local symlinked skill file -> fail-closed (None, "missing"), NEVER bundled
+    original_lstat = os.lstat
+
+    def _lstat_local_file_symlink(path):
+        if Path(path) == local_file:
+            return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777)
+        return original_lstat(path)
+
+    monkeypatch.setattr(provision.os, "lstat", _lstat_local_file_symlink)
+    assert provision.resolve_effective_skill("01-sdd-spec-writer.md", repo) == (
+        None,
+        "missing",
+    )
+
+    # Local symlinked .meta-skills dir -> fail-closed (None, "missing"), NEVER bundled
+    def _lstat_local_dir_symlink(path):
+        if Path(path) == local_dir:
+            return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777)
+        return original_lstat(path)
+
+    monkeypatch.setattr(provision.os, "lstat", _lstat_local_dir_symlink)
+    assert provision.resolve_effective_skill("01-sdd-spec-writer.md", repo) == (
+        None,
+        "missing",
+    )
+
+    # Non-regular local .meta-skills (regular file instead of dir) -> fail-closed
+    monkeypatch.setattr(provision.os, "lstat", original_lstat)
+    local_file.unlink()
+    local_dir.rmdir()
+    local_dir.write_text("not a dir", encoding="utf-8")
+    assert provision.resolve_effective_skill("01-sdd-spec-writer.md", repo) == (
+        None,
+        "missing",
+    )

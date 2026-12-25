@@ -13,20 +13,14 @@ uv tool install poseidon-agent
 # Sem Python? Baixe um binário standalone dos Releases:
 # https://github.com/MrErov/poseidon-agent/releases/latest
 
-# 2. Adicione os templates de fases ao seu projeto
-#    Copie .meta-skills/ deste repositório para a raiz do seu projeto.
+# 2. Inicialize um config.yaml mínimo (sem bloco herdr) + specs/
+#    Não é preciso copiar .meta-skills/: o Poseidon usa as skills empacotadas por padrão.
+poseidon config init --minimal --executor claude-code
+#    Ou use o wizard interativo (`poseidon config init`) para codex / opencode / antigravity / api.
 
-# 3. Escolha como as fases rodam
-poseidon config init
-#   Claude Code → sua assinatura do Claude
-#   Codex       → sua assinatura do ChatGPT
-#   OpenCode    → seu provedor configurado
-#   Antigravity → sua assinatura Google AI Pro (agy)
-#   Chave API   → LiteLLM (NVIDIA NIM, OpenAI, Anthropic...)
-
-# 4. Verifique e execute
+# 3. Verifique e execute
 poseidon doctor
-poseidon run -i
+poseidon run --phase 1a
 # Artefatos vão para specs/.
 ```
 
@@ -59,4 +53,4 @@ NVIDIA_NIM_API_KEY=...
 
 `poseidon models list` mostra o roteamento; `poseidon models check` valida IDs de modelos do OpenCode contra o catálogo local `opencode models`. `antigravity` usa `agy` do PATH ou `~/.gemini/bin/agy(.exe)` (sobrescreva com `POSEIDON_ANTIGRAVITY_BIN`) e aceita `--model` ou um `model` de role para IDs de modelos do Antigravity. O caminho API suporta 100+ provedores via LiteLLM.
 
-> O diretório `.meta-skills/` contém os templates de fases que o Poseidon resolve contra seu projeto. Eles são definidos pelo [Keel Nav](https://github.com/MrErov/keel-nav), e **este repositório envia uma cópia completa**, então um clone fresco pode rodar `poseidon status` e ver todas as seis fases como `ready`.
+> O Poseidon inclui os templates canônicos do [Keel Nav](https://github.com/MrErov/keel-nav) empacotados, então qualquer projeto funciona sem copiar `.meta-skills/`. Adicione um diretório local `.meta-skills/` (ou rode `poseidon provision apply --apply`) apenas quando quiser sobrescrever templates por arquivo.

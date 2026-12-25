@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import stat
 import sys
 import time
 from pathlib import Path
@@ -24,9 +25,12 @@ from poseidon.checks import (
     verify_checks,
 )
 from poseidon.config_manager import (
+    MINIMAL_EXECUTORS,
     ConfigError,
     ConfigManager,
+    ConfigValidationError,
     create_default_config,
+    create_minimal_config,
     save_config,
 )
 from poseidon.console import configure_utf8_output
@@ -60,6 +64,7 @@ from poseidon.model_catalog import (
     fetch_catalog,
 )
 from poseidon.provision import (
+    SKILL_FILES,
     ProvisionError,
     apply_plan,
     build_plan,
@@ -68,6 +73,7 @@ from poseidon.provision import (
     render_apply_json,
     render_plan,
     render_plan_json,
+    resolve_effective_skill,
 )
 from poseidon.snapshots import (
     apply_rollback,
@@ -317,10 +323,133 @@ def config_init(
             help="Overwrite an existing config.yaml without asking.",
         ),
     ] = False,
+    minimal: Annotated[
+        bool,
+        typer.Option(
+            "--minimal",
+            help="Generate a minimal config.yaml (no herdr block) and specs/ non-interactively.",
+        ),
+    ] = False,
+    executor: Annotated[
+        str | None,
+        typer.Option(
+            "--executor",
+            help="Executor for --minimal (claude-code, codex, opencode, antigravity, api).",
+        ),
+    ] = None,
 ) -> None:
     """Create config.yaml by choosing an executor and, if needed, models."""
     _configure_utf8_output()
     target = Path(path) if path is not None else get_working_dir() / "config.yaml"
+
+    if minimal and executor is None:
+        allowed = "|".join(MINIMAL_EXECUTORS)
+        error_console.print(
+            f"[bold red]Error:[/bold red] --minimal requires --executor <{allowed}>."
+        )
+        raise typer.Exit(code=1)
+
+    if executor is not None and not minimal:
+        error_console.print(
+            "[bold red]Error:[/bold red] --executor requires --minimal."
+        )
+        raise typer.Exit(code=1)
+
+    if minimal and executor is not None:
+        try:
+            config = create_minimal_config(executor)
+        except ConfigValidationError as exc:
+            error_console.print(
+                f"[bold red]Error:[/bold red] {escape(str(exc))}"
+            )
+            raise typer.Exit(code=1) from None
+
+        normalized_executor = config["roles"]["tester"]["executor"]
+        specs_dir = target.parent / "specs"
+
+        try:
+            target_mode = os.lstat(target).st_mode
+        except FileNotFoundError:
+            target_mode = None
+        except OSError as exc:
+            error_console.print(
+                f"[bold red]Error:[/bold red] Could not inspect "
+                f"{escape(_display_path(target))}: {escape(str(exc))}"
+            )
+            raise typer.Exit(code=1) from None
+
+        if target_mode is not None:
+            if stat.S_ISLNK(target_mode) or not stat.S_ISREG(target_mode):
+                error_console.print(
+                    f"[bold red]Error:[/bold red] {escape(_display_path(target))} "
+                    "is not a regular file."
+                )
+                raise typer.Exit(code=1)
+            if not force:
+                error_console.print(
+                    f"[bold red]Error:[/bold red] {escape(_display_path(target))} "
+                    "already exists. Pass --force to overwrite."
+                )
+                raise typer.Exit(code=1)
+
+        try:
+            specs_mode = os.lstat(specs_dir).st_mode
+        except FileNotFoundError:
+            specs_mode = None
+        except OSError as exc:
+            error_console.print(
+                f"[bold red]Error:[/bold red] Could not inspect "
+                f"{escape(_display_path(specs_dir))}: {escape(str(exc))}"
+            )
+            raise typer.Exit(code=1) from None
+
+        if specs_mode is not None and (
+            stat.S_ISLNK(specs_mode) or not stat.S_ISDIR(specs_mode)
+        ):
+            error_console.print(
+                f"[bold red]Error:[/bold red] {escape(_display_path(specs_dir))} "
+                "exists and is not a directory."
+            )
+            raise typer.Exit(code=1)
+
+        try:
+            saved = save_config(config, target)
+            specs_dir.mkdir(exist_ok=True)
+        except OSError as exc:
+            error_console.print(
+                f"[bold red]Error:[/bold red] Could not initialize "
+                f"{escape(str(target))}: {escape(str(exc))}"
+            )
+            raise typer.Exit(code=1) from None
+
+        console = Console()
+        table = Table(show_header=True, header_style="bold cyan", box=None)
+        table.add_column("Role", style="bold")
+        table.add_column("Executor", style="yellow")
+        table.add_column("Model", style="green")
+        model_label = "(default routing)" if normalized_executor == "api" else "(CLI default)"
+        for role_name, settings in config["roles"].items():
+            table.add_row(role_name, settings["executor"], model_label)
+
+        console.print(table)
+        console.print(
+            f"\n[green]✅ Minimal config.yaml created at "
+            f"{_display_path(saved)} and specs/ ready at {_display_path(specs_dir)}.[/green]"
+        )
+        if normalized_executor == "api":
+            console.print(
+                "Set [bold]NVIDIA_NIM_API_KEY[/bold] (or another provider key) "
+                "in your environment or a [bold].env[/bold] file."
+            )
+        else:
+            label = EXECUTOR_LABELS[normalized_executor]
+            binary = LOCAL_EXECUTOR_BINARIES[normalized_executor]
+            console.print(
+                f"Make sure [bold]{binary}[/bold] ({label}) is installed and logged in "
+                f"(override with [bold]{LOCAL_EXECUTOR_ENV_VARS[normalized_executor]}[/bold])."
+            )
+        console.print("Run [bold]poseidon doctor[/bold] to verify your setup.")
+        return
 
     existing: dict[str, Any] = {}
     if target.is_file():
@@ -1283,14 +1412,17 @@ def status_command(
         specs = _discover_specs()
 
     observability = observability_status(os.environ)
-    skills_dir = get_working_dir() / ".meta-skills"
+    phase_sources = [
+        (phase_id, label, resolve_effective_skill(skill_file, root)[1])
+        for phase_id, label, skill_file in _PHASES
+    ]
     phase_entries = [
         {
             "id": phase_id,
             "label": label,
-            "ready": (skills_dir / skill_file).is_file(),
+            "ready": source != "missing",
         }
-        for phase_id, label, skill_file in _PHASES
+        for phase_id, label, source in phase_sources
     ]
     spec_infos = [collect_spec_info(spec_path, root) for spec_path in specs]
 
@@ -1318,11 +1450,16 @@ def status_command(
         f"metrics={'on' if observability.metrics else 'off'}",
     )
 
-    for entry in phase_entries:
+    _phase_detail = {
+        "local": "ready",
+        "bundled": "ready (bundled)",
+        "missing": "missing cold memory",
+    }
+    for phase_id, label, source in phase_sources:
         table.add_row(
             "Phase",
-            f"{entry['id']} — {entry['label']}",
-            "ready" if entry["ready"] else "missing cold memory",
+            f"{phase_id} — {label}",
+            _phase_detail[source],
         )
 
     if not spec_infos:
@@ -1402,32 +1539,55 @@ def doctor_command(
 
     all_ok = True
 
-    # 1. .meta-skills directory
+    # 1. .meta-skills directory (unified local-first + bundled canonical fallback)
     working_dir = get_working_dir()
     meta_skills_dir = working_dir / ".meta-skills"
-    if meta_skills_dir.is_dir():
-        # Check for at least some skill files
-        skill_files = list(meta_skills_dir.glob("*.md"))
-        if skill_files:
-            table.add_row(
-                ".meta-skills/",
-                "[green]✅[/green]",
-                f"Found {len(skill_files)} skill file(s)",
-            )
-        else:
-            table.add_row(
-                ".meta-skills/",
-                "[yellow]⚠️[/yellow]",
-                "Directory exists but no .md skill files found",
-            )
-            all_ok = False
-    else:
+    resolved_skills = [
+        resolve_effective_skill(name, working_dir)[1] for name in SKILL_FILES
+    ]
+    local_count = sum(1 for src in resolved_skills if src == "local")
+    bundled_count = sum(1 for src in resolved_skills if src == "bundled")
+    missing_count = sum(1 for src in resolved_skills if src == "missing")
+    if missing_count > 0:
         table.add_row(
             ".meta-skills/",
             "[red]❌[/red]",
-            f"Missing at {meta_skills_dir}",
+            f"Missing at {meta_skills_dir} ({missing_count} missing)",
         )
         all_ok = False
+    elif local_count == len(SKILL_FILES):
+        table.add_row(
+            ".meta-skills/",
+            "[green]✅[/green]",
+            f"Found {local_count} local skill file(s)",
+        )
+    elif local_count > 0:
+        table.add_row(
+            ".meta-skills/",
+            "[green]✅[/green]",
+            f"Found {local_count} local + {bundled_count} bundled skill file(s)",
+        )
+    else:
+        local_dir_exists = False
+        try:
+            local_dir_mode = os.lstat(meta_skills_dir).st_mode
+            local_dir_exists = (
+                not stat.S_ISLNK(local_dir_mode) and stat.S_ISDIR(local_dir_mode)
+            )
+        except OSError:
+            local_dir_exists = False
+        if local_dir_exists:
+            detail = (
+                f"Using {bundled_count} bundled canonical skill(s) "
+                "(local .meta-skills/ has 0 canonical skills)"
+            )
+        else:
+            detail = f"Using {bundled_count} bundled canonical skill(s)"
+        table.add_row(
+            ".meta-skills/",
+            "[green]✅[/green]",
+            detail,
+        )
 
     # 2. templates/ directory (optional but recommended)
     templates_dir = working_dir / "templates"
