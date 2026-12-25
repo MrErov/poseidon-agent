@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from dataclasses import fields
@@ -675,3 +676,406 @@ class TestDegradation:
         assert info.status == "certified"
         assert info.drift == "pending"
         assert info.audit_evidence == "invalid"
+
+
+class TestStatusJsonContract:
+    """US-044: poseidon status --json [--spec] contract tests (T-1..T-4, T-6)."""
+
+    def test_t1_json_zero_one_and_many_specs_and_spec_filter(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_config(tmp_path)
+        skills = tmp_path / ".meta-skills"
+        skills.mkdir()
+        (skills / "00-context-bootstrap.md").write_text("# phase 0\n", encoding="utf-8")
+        (skills / "02-egm-goldfish-audit.md").write_text("# phase 1b\n", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        # 0 specs
+        empty = cli.invoke(app, ["status", "--json"])
+        assert empty.exit_code == 0, empty.stderr
+        assert empty.stderr == ""
+        assert "\x1b" not in empty.stdout
+        empty_payload = json.loads(empty.stdout)
+        assert empty.stdout == json.dumps(empty_payload, indent=2, sort_keys=True) + "\n"
+        assert empty_payload["schema_version"] == 1
+        assert empty_payload["ok"] is True
+        assert empty_payload["default_role"] == "tester"
+        assert empty_payload["observability"] == {
+            "jsonl": False,
+            "metrics": False,
+            "traces": False,
+        }
+        assert [p["id"] for p in empty_payload["phases"]] == [
+            "0",
+            "1a",
+            "1b",
+            "2",
+            "3",
+            "4",
+        ]
+        ready_by_id = {p["id"]: p["ready"] for p in empty_payload["phases"]}
+        assert ready_by_id == {
+            "0": True,
+            "1a": False,
+            "1b": True,
+            "2": False,
+            "3": False,
+            "4": False,
+        }
+        assert empty_payload["specs"] == []
+
+        # Multiple specs + sorting by POSIX path
+        _write_audit_spec(tmp_path, name="US-020", status="draft", goldfish_audit="pending")
+        _write_audit_spec(tmp_path, name="US-005", status="audited")
+        write_audit_report(
+            tmp_path / "specs" / "US-005.audit.1.md",
+            spec_id="US-005",
+            spec_version="0.1.0",
+            audit_round=1,
+            audited_at="2020-01-02",
+        )
+        many = cli.invoke(app, ["status", "--json"])
+        assert many.exit_code == 0, many.stderr
+        assert many.stderr == ""
+        many_payload = json.loads(many.stdout)
+        assert many.stdout == json.dumps(many_payload, indent=2, sort_keys=True) + "\n"
+        assert [s["path"] for s in many_payload["specs"]] == [
+            "specs/US-005.spec.md",
+            "specs/US-020.spec.md",
+        ]
+        for entry in many_payload["specs"]:
+            assert not entry["path"].startswith(("./", "/"))
+            assert "\\" not in entry["path"]
+
+        # --spec inside specs/
+        single = cli.invoke(app, ["status", "--json", "--spec", "specs/US-020.spec.md"])
+        assert single.exit_code == 0, single.stderr
+        assert single.stderr == ""
+        single_payload = json.loads(single.stdout)
+        assert [s["path"] for s in single_payload["specs"]] == ["specs/US-020.spec.md"]
+
+        # --spec outside specs/ (confined regular file)
+        custom = tmp_path / "custom" / "adhoc.spec.md"
+        custom.parent.mkdir(parents=True)
+        custom.write_text(
+            make_spec(us_id="CUSTOM-1", status="draft", goldfish_audit="pending"),
+            encoding="utf-8",
+        )
+        outside_specs = cli.invoke(
+            app, ["status", "--json", "--spec", "custom/adhoc.spec.md"]
+        )
+        assert outside_specs.exit_code == 0, outside_specs.stderr
+        assert outside_specs.stderr == ""
+        outside_payload = json.loads(outside_specs.stdout)
+        assert [s["path"] for s in outside_payload["specs"]] == ["custom/adhoc.spec.md"]
+
+        # Plain poseidon status --spec filters Rich rows without breaking plain status
+        plain_filtered = cli.invoke(app, ["status", "--spec", "specs/US-020.spec.md"])
+        assert plain_filtered.exit_code == 0, plain_filtered.stderr
+        assert "specs/US-020.spec.md" in plain_filtered.stdout
+        assert "specs/US-005.spec.md" not in plain_filtered.stdout
+
+    @pytest.mark.parametrize(
+        ("status", "evidence", "rounds", "next_action", "blockers", "approval"),
+        [
+            ("draft", "missing", 0, "run:1b", [], False),
+            ("draft", "invalid", 2, "run:1b", [], False),
+            ("draft", "missing", 3, "run:1b", ["audit-limit-reached"], True),
+            ("draft", "ok", 4, "run:1b", ["audit-limit-reached"], True),
+            ("audited", "ok", 1, "run:2", [], True),
+            ("audited", "ok", 3, "run:2", [], True),
+            ("audited", "missing", 1, "run:1b", ["audit-evidence-missing"], False),
+            (
+                "audited",
+                "invalid",
+                3,
+                "run:1b",
+                ["audit-evidence-invalid", "audit-limit-reached"],
+                True,
+            ),
+            ("approved", "ok", 1, "run:2", [], False),
+            ("approved", "missing", 2, "run:1b", ["audit-evidence-missing"], False),
+            (
+                "approved",
+                "invalid",
+                3,
+                "run:1b",
+                ["audit-evidence-invalid", "audit-limit-reached"],
+                True,
+            ),
+            ("implemented", "ok", 1, "run:3", [], False),
+            ("implemented", "missing", 0, "run:1b", ["audit-evidence-missing"], False),
+            (
+                "implemented",
+                "invalid",
+                3,
+                "run:1b",
+                ["audit-evidence-invalid", "audit-limit-reached"],
+                True,
+            ),
+            ("observed", "ok", 2, "run:4", [], False),
+            ("observed", "missing", 1, "run:1b", ["audit-evidence-missing"], False),
+            (
+                "observed",
+                "invalid",
+                3,
+                "run:1b",
+                ["audit-evidence-invalid", "audit-limit-reached"],
+                True,
+            ),
+            ("certified", "ok", 1, "none", [], False),
+            ("certified", "ok", 4, "none", [], False),
+            ("certified", "missing", 1, "none", ["audit-evidence-missing"], False),
+            ("certified", "invalid", 4, "none", ["audit-evidence-invalid"], False),
+            ("unknown", "invalid", 0, "none", ["spec-unreadable"], False),
+            ("unknown", "invalid", 3, "none", ["spec-unreadable"], False),
+        ],
+    )
+    def test_t2_exhaustive_state_machine_matrix(
+        self,
+        status: str,
+        evidence: str,
+        rounds: int,
+        next_action: str,
+        blockers: list[str],
+        approval: bool,
+    ) -> None:
+        from poseidon.status import build_status_payload, spec_status_entry
+
+        info = SpecInfo(
+            path="specs/US-044.spec.md",
+            status=status,
+            audit_rounds=rounds,
+            drift="unknown" if status == "unknown" else "pending",
+            audit_evidence=evidence,  # type: ignore[arg-type]
+        )
+        entry = spec_status_entry(info)
+
+        assert entry["path"] == "specs/US-044.spec.md"
+        assert entry["status"] == status
+        assert entry["audit_rounds"] == rounds
+        assert entry["max_audit_rounds"] == 3
+        assert entry["audit_evidence"] == evidence
+        assert entry["next_action"] == next_action
+        assert entry["blockers"] == sorted(blockers)
+        assert entry["gate"] == ("blocked" if blockers else "pass")
+        assert entry["requires_navigator_approval"] is approval
+        assert isinstance(entry["drift"], str)
+
+        # build_status_payload sorts specs internally regardless of caller order
+        unsorted = [
+            SpecInfo("specs/z.spec.md", "draft", 0, "pending", "missing"),
+            SpecInfo("specs/a.spec.md", "draft", 0, "pending", "missing"),
+        ]
+        payload = build_status_payload(
+            default_role="tester",
+            observability=ObservabilityStatus(False, False, False),
+            phases=[{"id": "0", "label": "Context Bootstrap", "ready": False}],
+            specs=unsorted,
+        )
+        assert [s["path"] for s in payload["specs"]] == [
+            "specs/a.spec.md",
+            "specs/z.spec.md",
+        ]
+
+    def test_t3_error_codes_precedence_symlinks_and_unreadable_boundary(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("POSEIDON_OTLP_ENDPOINT", "http://secret-user:pw@otlp.test")
+
+        # Unreadable confined regular spec -> exit 0 with unknown + spec-unreadable
+        _write_config(tmp_path)
+        spec = _write_spec(tmp_path, name="US-044", status="draft")
+        (spec.parent / "US-044.audit.1.md").write_text("audit", encoding="utf-8")
+        orig_read_text = Path.read_text
+
+        def fake_read_text(self: Path, *args, **kwargs):
+            if self.resolve() == spec.resolve():
+                raise OSError("permission denied")
+            return orig_read_text(self, *args, **kwargs)
+
+        with patch.object(Path, "read_text", fake_read_text):
+            unreadable = cli.invoke(app, ["status", "--json"])
+        assert unreadable.exit_code == 0, unreadable.stderr
+        assert unreadable.stderr == ""
+        u_payload = json.loads(unreadable.stdout)
+        assert len(u_payload["specs"]) == 1
+        u_entry = u_payload["specs"][0]
+        assert u_entry["status"] == "unknown"
+        assert u_entry["drift"] == "unknown"
+        assert u_entry["audit_evidence"] == "invalid"
+        assert u_entry["audit_rounds"] == 1
+        assert u_entry["gate"] == "blocked"
+        assert u_entry["next_action"] == "none"
+        assert u_entry["blockers"] == ["spec-unreadable"]
+        assert u_entry["requires_navigator_approval"] is False
+
+        # Nonexistent confined --spec -> exit 2 spec-not-found
+        missing = cli.invoke(app, ["status", "--json", "--spec", "specs/missing.spec.md"])
+        assert missing.exit_code == 2
+        assert missing.stderr == ""
+        m_payload = json.loads(missing.stdout)
+        assert missing.stdout == json.dumps(m_payload, indent=2, sort_keys=True) + "\n"
+        assert m_payload == {
+            "detail": "spec not found or not a regular file",
+            "error": "spec-not-found",
+            "ok": False,
+            "schema_version": 1,
+        }
+
+        # Non-regular confined --spec (directory) -> exit 2 spec-not-found
+        dir_res = cli.invoke(app, ["status", "--json", "--spec", "specs"])
+        assert dir_res.exit_code == 2
+        assert dir_res.stderr == ""
+        assert json.loads(dir_res.stdout)["error"] == "spec-not-found"
+
+        # Confined symlink (pointing inside root) -> exit 2 spec-not-found (never followed)
+        confined_link = tmp_path / "specs" / "linked.spec.md"
+        confined_link.write_text("---\nstatus: draft\n---\n", encoding="utf-8")
+        orig_is_symlink = Path.is_symlink
+
+        def fake_is_symlink(self: Path) -> bool:
+            if self == confined_link:
+                return True
+            return orig_is_symlink(self)
+
+        with patch.object(Path, "is_symlink", fake_is_symlink):
+            sym_res = cli.invoke(
+                app, ["status", "--json", "--spec", "specs/linked.spec.md"]
+            )
+        assert sym_res.exit_code == 2
+        assert sym_res.stderr == ""
+        assert json.loads(sym_res.stdout)["error"] == "spec-not-found"
+
+        # Outside workspace (traversal / absolute) -> exit 2 spec-outside-workspace
+        outside_file = tmp_path.parent / "outside-us044.spec.md"
+        for bad_spec in ("../outside-us044.spec.md", str(outside_file)):
+            out_res = cli.invoke(app, ["status", "--json", "--spec", bad_spec])
+            assert out_res.exit_code == 2
+            assert out_res.stderr == ""
+            out_payload = json.loads(out_res.stdout)
+            assert out_payload == {
+                "detail": "spec path is outside workspace",
+                "error": "spec-outside-workspace",
+                "ok": False,
+                "schema_version": 1,
+            }
+
+        # Escaping symlink (resolves outside root) -> exit 2 spec-outside-workspace
+        orig_resolve = Path.resolve
+
+        def fake_resolve(self: Path, strict: bool = False) -> Path:
+            if self == confined_link:
+                return outside_file
+            return orig_resolve(self, strict=strict)
+
+        with patch.object(Path, "resolve", fake_resolve):
+            esc_res = cli.invoke(
+                app, ["status", "--json", "--spec", "specs/linked.spec.md"]
+            )
+        assert esc_res.exit_code == 2
+        assert esc_res.stderr == ""
+        assert json.loads(esc_res.stdout)["error"] == "spec-outside-workspace"
+
+        # Plain status --spec invalid -> exit 2 on stderr, empty stdout
+        plain_bad = cli.invoke(app, ["status", "--spec", "specs/missing.spec.md"])
+        assert plain_bad.exit_code == 2
+        assert plain_bad.stdout == ""
+        assert plain_bad.stderr.strip() != ""
+
+        # Config precedence over --spec + zero secret/URL disclosure
+        (tmp_path / "config.yaml").write_text(
+            "default_role: [http://leak-secret@evil.test\n", encoding="utf-8"
+        )
+        cfg_json = cli.invoke(
+            app, ["status", "--json", "--spec", "../outside-us044.spec.md"]
+        )
+        assert cfg_json.exit_code == 2
+        assert cfg_json.stderr == ""
+        cfg_payload = json.loads(cfg_json.stdout)
+        assert cfg_payload == {
+            "detail": "invalid config.yaml",
+            "error": "config-invalid",
+            "ok": False,
+            "schema_version": 1,
+        }
+        assert "leak-secret" not in cfg_json.stdout
+        assert "secret-user" not in cfg_json.stdout
+        assert "otlp.test" not in cfg_json.stdout
+
+        # Plain status invalid config still exits 1
+        cfg_plain = cli.invoke(app, ["status", "--spec", "../outside-us044.spec.md"])
+        assert cfg_plain.exit_code == 1
+
+    def test_t4_max_audit_rounds_parity_and_json_read_only(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import poseidon.core as core
+        import poseidon.status as status_mod
+
+        assert status_mod.SCHEMA_VERSION == 1
+        assert status_mod.MAX_AUDIT_ROUNDS == core.MAX_AUDIT_ROUNDS
+
+        root = tmp_path.resolve()
+        _write_config(root)
+        _write_audit_spec(root, name="US-044", status="audited")
+        write_audit_report(
+            root / "specs" / "US-044.audit.1.md",
+            spec_id="US-044",
+            spec_version="0.1.0",
+            audit_round=1,
+            audited_at="2020-01-02",
+        )
+        monkeypatch.chdir(root)
+        before = {
+            p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()
+        }
+        with (
+            patch("socket.socket", side_effect=AssertionError("network used")),
+            patch(
+                "poseidon.core.PhaseRunner",
+                side_effect=AssertionError("PhaseRunner constructed"),
+            ),
+        ):
+            res = cli.invoke(app, ["status", "--json"])
+        assert res.exit_code == 0, res.stderr
+        after = {
+            p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()
+        }
+        assert after == before
+
+    def test_t6_harness_contract_state_machine_and_usage_docs(self) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        contract = (repo_root / "docs" / "harness-contract.md").read_text(
+            encoding="utf-8"
+        )
+        for token in (
+            "schema_version",
+            "config-invalid",
+            "spec-not-found",
+            "spec-outside-workspace",
+            "next_action",
+            "gate",
+            "blockers",
+            "requires_navigator_approval",
+            "approve",
+            "MAX_AUDIT_ROUNDS",
+            "--context",
+            ".meta-skills/02..05",
+            "SpecStateMachine",
+            "Keel Nav",
+        ):
+            assert token in contract, f"{token!r} missing from docs/harness-contract.md"
+
+        sm_doc = (
+            repo_root / "docs" / "context" / "state_machine.md"
+        ).read_text(encoding="utf-8")
+        assert "certified" in sm_doc
+
+        for rel in ("docs/usage.md", "docs/es/usage.md", "docs/pt/usage.md"):
+            usage_text = (repo_root / rel).read_text(encoding="utf-8")
+            assert "--phase 1b --executor herdr --resume" not in usage_text
+            assert "--phase 2 --executor herdr --resume" in usage_text
+            assert "poseidon status --json" in usage_text

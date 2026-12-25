@@ -39,7 +39,7 @@ from poseidon.doctor import (
     extended_checks,
     security_checks,
 )
-from poseidon.exceptions import GateError, PoseidonError
+from poseidon.exceptions import GateError, InputValidationError, PoseidonError
 from poseidon.herdr_delegator import HerdrDelegator
 from poseidon.hygiene import apply_moves, plan_audit_archive, plan_scratch_archive
 from poseidon.lens import (
@@ -76,7 +76,14 @@ from poseidon.snapshots import (
     plan_rollback,
     render_snapshot_diff,
 )
-from poseidon.status import collect_spec_info, observability_status
+from poseidon.status import (
+    build_status_error_payload,
+    build_status_payload,
+    collect_spec_info,
+    observability_status,
+    render_status_json,
+    resolve_confined_spec,
+)
 from poseidon.utils import get_working_dir
 from poseidon.version import get_version
 from poseidon.workspace import WorkspaceConfig, WorkspaceManager
@@ -934,6 +941,11 @@ def run_phase(
         )
         if resume is not None:
             if executor == "herdr":
+                if PhaseRunner._canonical_phase_id(phase) == "1b":
+                    raise InputValidationError(
+                        "Phase 1b (goldfish) cannot be resumed because blind "
+                        "audits require a fresh session."
+                    )
                 content = herdr_delegator.resume(resume)
                 runner.console.print(Markdown(content))
                 return
@@ -1219,15 +1231,78 @@ def _report_scaffold_skips(stats) -> None:
 
 
 @app.command("status")
-def status_command() -> None:
+def status_command(
+    json_output: Annotated[
+        bool,
+        typer.Option(
+            "--json",
+            help="Emit deterministic schema-v1 JSON on stdout.",
+        ),
+    ] = False,
+    spec: Annotated[
+        str | None,
+        typer.Option(
+            "--spec",
+            help="Inspect a single workspace-confined spec file.",
+        ),
+    ] = None,
+) -> None:
     """Show phases, spec statuses, and the default role."""
     _configure_utf8_output()
 
     try:
         default_role = ConfigManager().default_role
     except ConfigError as exc:
-        error_console.print(f"[bold red]Configuration error:[/bold red] {escape(str(exc))}")
+        if json_output:
+            typer.echo(
+                render_status_json(build_status_error_payload("config-invalid")),
+                nl=False,
+            )
+            raise typer.Exit(code=2) from None
+        error_console.print(
+            f"[bold red]Configuration error:[/bold red] {escape(str(exc))}"
+        )
         raise typer.Exit(code=1) from None
+
+    root = get_working_dir().resolve()
+    if spec is not None:
+        resolved_spec, error_code = resolve_confined_spec(spec, root)
+        if error_code is not None or resolved_spec is None:
+            error_payload = build_status_error_payload(
+                error_code or "spec-not-found"
+            )
+            if json_output:
+                typer.echo(render_status_json(error_payload), nl=False)
+            else:
+                error_console.print(
+                    f"[bold red]Error:[/bold red] {escape(error_payload['detail'])}"
+                )
+            raise typer.Exit(code=2)
+        specs = [resolved_spec]
+    else:
+        specs = _discover_specs()
+
+    observability = observability_status(os.environ)
+    skills_dir = get_working_dir() / ".meta-skills"
+    phase_entries = [
+        {
+            "id": phase_id,
+            "label": label,
+            "ready": (skills_dir / skill_file).is_file(),
+        }
+        for phase_id, label, skill_file in _PHASES
+    ]
+    spec_infos = [collect_spec_info(spec_path, root) for spec_path in specs]
+
+    if json_output:
+        payload = build_status_payload(
+            default_role=default_role,
+            observability=observability,
+            phases=phase_entries,
+            specs=spec_infos,
+        )
+        typer.echo(render_status_json(payload), nl=False)
+        return
 
     table = Table(title="🔱 Poseidon Status", show_header=True, header_style="bold cyan")
     table.add_column("Type", no_wrap=True)
@@ -1235,7 +1310,6 @@ def status_command() -> None:
     table.add_column("Detail")
 
     table.add_row("Default role", default_role, "used when --role is omitted")
-    observability = observability_status(os.environ)
     table.add_row(
         "Observability",
         "environment",
@@ -1244,21 +1318,16 @@ def status_command() -> None:
         f"metrics={'on' if observability.metrics else 'off'}",
     )
 
-    skills_dir = get_working_dir() / ".meta-skills"
-    for phase_id, label, skill_file in _PHASES:
-        skill_exists = (skills_dir / skill_file).is_file()
+    for entry in phase_entries:
         table.add_row(
             "Phase",
-            f"{phase_id} — {label}",
-            "ready" if skill_exists else "missing cold memory",
+            f"{entry['id']} — {entry['label']}",
+            "ready" if entry["ready"] else "missing cold memory",
         )
 
-    specs = _discover_specs()
-    if not specs:
+    if not spec_infos:
         table.add_row("Spec", "—", "no specs found")
-    root = get_working_dir().resolve()
-    for spec_path in specs:
-        info = collect_spec_info(spec_path, root)
+    for info in spec_infos:
         detail = (
             f"{info.status} · audits={info.audit_rounds}/3 · drift={info.drift}"
             f" · audit={info.audit_evidence}"

@@ -7,14 +7,27 @@ via the existing read-only validator (US-032).
 
 from __future__ import annotations
 
+import json
+import os
+import stat
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from poseidon.exceptions import GateError, PoseidonError
 from poseidon.spec_state_machine import SpecStateMachine, verify_audit_evidence
 
+SCHEMA_VERSION = 1
+MAX_AUDIT_ROUNDS = 3
+_EVIDENCE_REQUIRED_STATUSES = frozenset(
+    {"audited", "approved", "implemented", "observed", "certified"}
+)
+_STATIC_ERROR_DETAILS: dict[str, str] = {
+    "config-invalid": "invalid config.yaml",
+    "spec-not-found": "spec not found or not a regular file",
+    "spec-outside-workspace": "spec path is outside workspace",
+}
 _AUDIT_REPORT_NOT_FOUND = (
     "GATEKEEPER BLOCKED THE PHASE: goldfish audit evidence is invalid: "
     "goldfish audit report not found"
@@ -154,9 +167,161 @@ def collect_spec_info(spec_path: Path, root: Path) -> SpecInfo:
     )
 
 
+def resolve_confined_spec(
+    spec_arg: str, root: Path
+) -> tuple[Path | None, str | None]:
+    """Resolve an explicit ``--spec`` inside ``root`` without following symlinks."""
+    if not spec_arg or not spec_arg.strip():
+        return None, "spec-not-found"
+
+    root_resolved = root.resolve()
+    raw = Path(spec_arg)
+    candidate = raw if raw.is_absolute() else root_resolved / raw
+    try:
+        resolved = candidate.resolve()
+    except (OSError, RuntimeError):
+        return None, "spec-outside-workspace"
+    if not resolved.is_relative_to(root_resolved):
+        return None, "spec-outside-workspace"
+
+    if raw.is_absolute():
+        try:
+            rel_parts = raw.relative_to(root_resolved).parts
+        except ValueError:
+            try:
+                rel_parts = raw.relative_to(root).parts
+            except ValueError:
+                rel_parts = resolved.relative_to(root_resolved).parts
+    else:
+        rel_parts = raw.parts
+
+    cursor = root_resolved
+    for part in rel_parts:
+        if part in {"", "."}:
+            continue
+        if part == "..":
+            cursor = cursor.parent
+            if not cursor.is_relative_to(root_resolved):
+                return None, "spec-outside-workspace"
+            continue
+        cursor = cursor / part
+        if cursor.is_symlink():
+            return None, "spec-not-found"
+
+    try:
+        mode = os.lstat(cursor).st_mode
+    except OSError:
+        return None, "spec-not-found"
+    if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+        return None, "spec-not-found"
+    return cursor, None
+
+
+def spec_status_entry(info: SpecInfo) -> dict[str, Any]:
+    """Derive deterministic harness status fields from one ``SpecInfo``."""
+    status = info.status
+    evidence = info.audit_evidence
+    rounds = info.audit_rounds
+
+    if status in {"unknown", "certified"}:
+        next_action = "none"
+    elif status == "draft":
+        next_action = "run:1b"
+    elif status in {"audited", "approved", "implemented", "observed"} and evidence != "ok":
+        next_action = "run:1b"
+    elif status in {"audited", "approved"}:
+        next_action = "run:2"
+    elif status == "implemented":
+        next_action = "run:3"
+    elif status == "observed":
+        next_action = "run:4"
+    else:
+        next_action = "none"
+
+    blockers: list[str] = []
+    if status == "unknown":
+        blockers.append("spec-unreadable")
+    elif status in _EVIDENCE_REQUIRED_STATUSES and evidence != "ok":
+        blockers.append(
+            "audit-evidence-missing"
+            if evidence == "missing"
+            else "audit-evidence-invalid"
+        )
+    if next_action == "run:1b" and rounds >= MAX_AUDIT_ROUNDS:
+        blockers.append("audit-limit-reached")
+    blockers.sort()
+
+    gate = "blocked" if blockers else "pass"
+    requires_navigator_approval = (
+        (status == "audited" and evidence == "ok")
+        or (next_action == "run:1b" and rounds >= MAX_AUDIT_ROUNDS)
+    )
+    return {
+        "audit_evidence": evidence,
+        "audit_rounds": rounds,
+        "blockers": blockers,
+        "drift": info.drift,
+        "gate": gate,
+        "max_audit_rounds": MAX_AUDIT_ROUNDS,
+        "next_action": next_action,
+        "path": info.path,
+        "requires_navigator_approval": requires_navigator_approval,
+        "status": status,
+    }
+
+
+def build_status_payload(
+    *,
+    default_role: str,
+    observability: ObservabilityStatus,
+    phases: list[dict[str, Any]],
+    specs: list[SpecInfo],
+) -> dict[str, Any]:
+    """Build the schema-v1 ``poseidon status --json`` payload."""
+    entries = sorted(
+        (spec_status_entry(info) for info in specs),
+        key=lambda item: item["path"],
+    )
+    return {
+        "default_role": default_role,
+        "observability": {
+            "jsonl": observability.jsonl,
+            "metrics": observability.metrics,
+            "traces": observability.traces,
+        },
+        "ok": True,
+        "phases": list(phases),
+        "schema_version": SCHEMA_VERSION,
+        "specs": entries,
+    }
+
+
+def build_status_error_payload(error: str) -> dict[str, Any]:
+    """Build a schema-v1 ``poseidon status --json`` error payload."""
+    detail = _STATIC_ERROR_DETAILS[error]
+    return {
+        "detail": detail,
+        "error": error,
+        "ok": False,
+        "schema_version": SCHEMA_VERSION,
+    }
+
+
+def render_status_json(payload: dict[str, Any]) -> str:
+    """Render a status payload as deterministic JSON plus one trailing newline."""
+    return json.dumps(payload, indent=2, sort_keys=True) + "\n"
+
+
 __all__ = [
+    "MAX_AUDIT_ROUNDS",
     "ObservabilityStatus",
+    "SCHEMA_VERSION",
     "SpecInfo",
+    "build_status_error_payload",
+    "build_status_payload",
     "collect_spec_info",
     "observability_status",
+    "render_status_json",
+    "resolve_confined_spec",
+    "spec_status_entry",
 ]

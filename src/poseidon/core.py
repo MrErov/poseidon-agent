@@ -214,6 +214,11 @@ class PhaseRunner:
             )
         if cancel_event is not None and cancel_event.is_set():
             raise InputValidationError("Execution cancelled before start.")
+        if resume_session is not None and self._canonical_phase_id(phase) == "1b":
+            raise InputValidationError(
+                "Phase 1b (goldfish) cannot be resumed because blind audits "
+                "require a fresh session."
+            )
 
         run_started = time.monotonic()
         working_dir = get_working_dir().resolve()

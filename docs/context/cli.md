@@ -13,7 +13,7 @@ Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry syn
 ## Public interface
 - `poseidon` — Typer entry point (`src/poseidon/main.py:app`)
 - `poseidon run` — Run a phase (`--phase`, `--spec`, `--context`, `--role`, `--executor`, `--model`, `--resume`, `--force`, `--approved-by`, `--override-reason`, `--scope-gate`, `--test-command`, `--allow-unverified-tdd`)
-- `poseidon status` — Show phases, default role, `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid`, and `jsonl/traces/metrics` flags (no endpoint disclosure)
+- `poseidon status [--json] [--spec PATH]` — Show phases, default role, `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid`, and `jsonl/traces/metrics` flags (no endpoint disclosure); `--json` emits schema-v1 harness contract (`next_action`, state-machine `gate`, sorted `blockers`, `requires_navigator_approval`, exit `0`/`2` with static safe error details)
 - `poseidon demo` / `poseidon tui` — Offline gate walkthrough / Textual TUI
 - `poseidon doctor [--strict] [--security]` — Offline environment, hygiene, and informational trust-boundary checks
 - `poseidon clean [--apply]` — Archive superseded audits and root scratch files to `.poseidon/archive/`
@@ -45,4 +45,4 @@ Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry syn
 - `lens replay` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)`; `build.spec` must stay in parity with `provision.SKILL_FILES`
 
 ## Last updated
-2026-12-24 (US-042)
+2026-12-24 (US-042) · 2026-12-24 (US-044)

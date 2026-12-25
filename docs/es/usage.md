@@ -30,7 +30,7 @@ poseidon run --phase 1b
 - Cuando `specs/` contiene exactamente un `*.spec.md`, Poseidon lo usa e imprime `ℹ️ Auto-detected spec: specs/US-002.spec.md`.
 - El role se resuelve de `--role`, luego `phase_roles`, luego `default_role` en `config.yaml`, y finalmente `tester`.
 - `poseidon run` sin argumentos o con `-i` abre un wizard para fase, spec y role.
-- `poseidon status` muestra las fases, el role por defecto, el `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid` de cada spec, y si JSONL, traces y métricas están habilitados, sin imprimir valores de endpoint. `audit=ok` indica evidencia de auditoría histórica válida, `audit=missing` un reporte ausente y `audit=invalid` metadatos, ruta, ronda, reporte o veredicto inválidos.
+- `poseidon status` muestra las fases, el role por defecto, el `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid` de cada spec, y si JSONL, traces y métricas están habilitados, sin imprimir valores de endpoint. `audit=ok` indica evidencia de auditoría histórica válida, `audit=missing` un reporte ausente y `audit=invalid` metadatos, ruta, ronda, reporte o veredicto inválidos. Use `poseidon status --json` (y `--spec PATH` opcional) para el contrato determinista schema v1 (ver [harness-contract.md](../harness-contract.md)).
 - Cuando se omite `--context`, la Fase 1b pre-carga determinísticamente `audit_round` y los `docs/context/*.md` referenciados, y la Fase 4 pre-carga `drift_round`, el reporte `goldfish_audit` confinado y un inventario acotado de `write_scope`. Pasar `--context` explícitamente siempre tiene prioridad.
 - Configure timeouts de CLI locales en `config.yaml` con `cli_timeout_seconds` a nivel raíz o `timeout_seconds` por rol, y habilite trazas CLI crudas redactadas con `POSEIDON_TRACE=1`.
 
@@ -63,8 +63,8 @@ poseidon run --phase 1a --spec specs/US-001.md --resume
 # Verificar sidecar declarativo (.checks.yaml) contra manifiestos de evidencia
 poseidon checks verify specs/US-001.spec.md --json
 
-# Retome un terminal Herdr tras un crash
-poseidon run --phase 1b --executor herdr --resume t19
+# Retome un terminal Herdr tras un crash (Fase 1b no se puede retomar)
+poseidon run --phase 2 --executor herdr --resume t19
 ```
 
 `poseidon models check` lee `config.yaml` y el directorio de agents OpenCode, ejecuta solo `opencode models`, y no escribe nada. Sale con `0` cuando toda referencia es válida, `1` para entradas inválidas o ilegibles, y `2` cuando el catálogo o config no pueden leerse.

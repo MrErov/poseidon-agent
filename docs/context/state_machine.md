@@ -39,10 +39,10 @@ SpecStateMachine manages specification frontmatter, enforces valid state transit
 ## Gotchas / Observed tech debt
 - Frontmatter parsing uses regex (`_split_frontmatter`, `_STATUS_PATTERN`) not a proper YAML parser for structure
 - `_set_frontmatter_field` does string replacement with regex; preserves comments but fragile on edge cases
-- `VALID_TRANSITIONS` allows `DRAFT -> AUDITED` only; `AUDITED` can go to `APPROVED`, `IMPLEMENTED`, `OBSERVED`
+- `VALID_TRANSITIONS` covers all six `SpecStatus` values (`draft`, `audited`, `approved`, `implemented`, `observed`, `certified`): `DRAFT -> AUDITED` only; `AUDITED -> {APPROVED, IMPLEMENTED, OBSERVED}`; `APPROVED -> {IMPLEMENTED, OBSERVED, CERTIFIED}`; `IMPLEMENTED -> {OBSERVED, CERTIFIED}`; `OBSERVED -> CERTIFIED`; `CERTIFIED` is terminal
 - `transition` treats `AUDITED` specially (always allowed from any state) for Goldfish audit
 - No schema validation of frontmatter beyond status field
 - **US-031:** `verify_audit_evidence` is fail-closed for all three allowed gate statuses; a hand-edited `status: audited` without a valid historical Goldfish report no longer passes Phase 2. It is read-only and reuses `validate_goldfish_report` with `historical=True`; it does not add a config key, hash field or approval ledger.
 
 ## Last updated
-2026-12-22 (US-034, US-035)
+2026-12-24 (US-034, US-035, US-044)

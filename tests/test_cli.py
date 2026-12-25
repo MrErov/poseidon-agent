@@ -605,3 +605,24 @@ def test_doctor_without_strict_warns_about_hygiene(tmp_path: Path, monkeypatch) 
     assert result.exit_code == 0, result.output
     assert "Hygiene" in result.output
     assert "poseidon clean" in result.output
+
+
+@pytest.mark.parametrize("phase", ["1b", "goldfish", "02-egm-goldfish-audit"])
+@pytest.mark.parametrize("resume_value", ["t19", "", "   "])
+def test_cli_herdr_resume_rejected_for_phase_1b(
+    tmp_path: Path, monkeypatch, phase: str, resume_value: str
+) -> None:
+    """US-044 T-5: Herdr --resume fails closed on Phase 1b before calling herdr.resume."""
+    monkeypatch.chdir(tmp_path)
+    herdr = Mock()
+
+    with patch("poseidon.main.HerdrDelegator.from_settings", return_value=herdr):
+        result = cli.invoke(
+            app,
+            ["run", "--phase", phase, "--executor", "herdr", "--resume", resume_value],
+        )
+
+    assert result.exit_code == 1
+    assert result.stderr.strip() != ""
+    herdr.resume.assert_not_called()
+    herdr.execute.assert_not_called()

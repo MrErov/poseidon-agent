@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from poseidon.core import PhaseRunner
+from poseidon.exceptions import InputValidationError
 from poseidon.prompt_builder import PromptBuilder
 
 
@@ -303,6 +304,49 @@ def test_phase_runner_resume_session(tmp_path: Path) -> None:
         spec_file = Path.cwd() / "spec.md"
         if spec_file.exists():
             spec_file.unlink()
+
+
+@pytest.mark.parametrize("phase", ["1b", "goldfish", "02-egm-goldfish-audit"])
+@pytest.mark.parametrize("resume_value", ["session_1b.json", "", "   "])
+def test_phase_1b_rejects_resume_fail_closed_before_preflight_and_io(
+    tmp_path: Path, phase: str, resume_value: str
+) -> None:
+    """US-044 T-5: Phase 1b rejects any non-None resume_session before I/O or model calls."""
+    with patch("poseidon.core.get_working_dir", return_value=tmp_path):
+        runner = PhaseRunner()
+        runner.execution_engine = MagicMock()
+
+        with (
+            patch.object(
+                runner,
+                "_check_audit_limit",
+                side_effect=AssertionError("audit limit should not run"),
+            ),
+            patch.object(
+                runner,
+                "_resolve_phase_file",
+                side_effect=AssertionError("cold memory should not resolve"),
+            ),
+            patch.object(
+                runner,
+                "_load_session",
+                side_effect=AssertionError("session should not load"),
+            ),
+            patch(
+                "poseidon.core.validate_spec_for_goldfish",
+                side_effect=AssertionError("spec preflight should not run"),
+            ),
+        ):
+            with pytest.raises(InputValidationError, match="1b|goldfish|resume"):
+                runner.run(
+                    phase=phase,
+                    spec_path="specs/nonexistent.spec.md",
+                    model_name="test-model",
+                    executor="api",
+                    resume_session=resume_value,
+                )
+
+        runner.execution_engine.execute.assert_not_called()
 
 
 if __name__ == "__main__":
