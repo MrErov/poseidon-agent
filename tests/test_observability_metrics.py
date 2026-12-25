@@ -168,12 +168,22 @@ class TestPhaseRunnerMetrics:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         spec_file = _phase_inputs(tmp_path)
+        (tmp_path / ".meta-skills" / "01-sdd-spec-writer.md").write_text(
+            "Immutable phase instructions.", encoding="utf-8"
+        )
         monkeypatch.setenv("POSEIDON_OTLP_METRICS_ENDPOINT", "http://collector:4318/v1/metrics")
         runner = _runner(tmp_path, monkeypatch)
         exported = Mock(return_value=True)
+        resumed_spec = _response(
+            "---\nstatus: draft\ngoldfish_audit: pending\n"
+            "drift_report: pending\n---\n# Resumed spec"
+        )
 
-        with patch("poseidon.core.export_otlp_metrics", exported):
-            _run_success(runner, spec_file, resume_session="missing.json")
+        with (
+            patch("poseidon.core.export_otlp_metrics", exported),
+            patch("poseidon.core.litellm.completion", return_value=resumed_spec),
+        ):
+            runner.run("1a", str(spec_file), "modelo", resume_session="missing.json")
 
         run_metrics = exported.call_args.args[0]
         assert run_metrics.counters[metrics.RETRIES_RESUMES] == 1

@@ -307,6 +307,7 @@ class TestRunCorrelationIntegration:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         spec = _phase_inputs(tmp_path)
+        _phase_inputs(tmp_path, phase="1a", create_spec=False)
         original = spec.read_bytes()
         monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
         runner = _runner(tmp_path, monkeypatch, StringIO())
@@ -319,7 +320,12 @@ class TestRunCorrelationIntegration:
                     verdict="audited",
                 )
             )
-            for round_number in (1, 2, 3)
+            for round_number in (1, 2)
+        ] + [
+            _response(
+                "---\nstatus: draft\ngoldfish_audit: pending\n"
+                "drift_report: pending\n---\n# Resumed spec"
+            )
         ]
         with patch(
             "poseidon.core.litellm.completion", side_effect=reports
@@ -334,7 +340,7 @@ class TestRunCorrelationIntegration:
             runner.run("1b", str(spec), "modelo")
             events = _events(tmp_path)
             second_run = events[-1]["run_id"]
-            runner.run("1b", str(spec), "modelo", resume_session="missing.json")
+            runner.run("1a", str(spec), "modelo", resume_session="missing.json")
         assert first_run != second_run
         assert _events(tmp_path)[-1]["attempt"] == 2
 
