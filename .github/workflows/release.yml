@@ -368,6 +368,40 @@ jobs:
           path: dist/*.sig
           retention-days: 30
 
+  publish-pypi:
+    name: Publish to PyPI
+    needs: [build-windows, build-linux, build-macos]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pypi
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup uv with Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.12'
+          enable-cache: true
+
+      - name: Build sdist and wheel
+        run: uv build --out-dir dist
+
+      - name: Smoke test wheel and tag parity
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
+          test "${GITHUB_REF_NAME#v}" = "$version"
+          uv venv .venv-smoke --python 3.12
+          uv pip install --python .venv-smoke/bin/python dist/poseidon_agent-*.whl
+          test "$(.venv-smoke/bin/poseidon --version)" = "poseidon $version"
+
+      - name: Publish package to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
   # Optional: Code signing with certificate (requires Apple Developer ID / Windows EV cert)
   # This is a placeholder for when you have proper certificates
   codesign-windows:

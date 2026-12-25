@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="readme/assets/hero.svg" width="100%" alt="Poseidon Agent: conduce Claude Code, Codex, OpenCode o Antigravity por seis fases; TDD permanece bloqueado hasta que una auditoría independiente acepte la spec. Alpha v4.7.0, Python 3.10+, MIT.">
+  <img src="readme/assets/hero.svg" width="100%" alt="Poseidon Agent: conduce Claude Code, Codex, OpenCode o Antigravity por seis fases; TDD permanece bloqueado hasta que una auditoría independiente acepte la spec. Alpha v4.8.0, Python 3.10+, MIT.">
 </p>
 
 <p align="center">
@@ -9,6 +9,9 @@
 </p>
 
 <p align="center">
+  <a href="https://pypi.org/project/poseidon-agent/">
+    <img alt="Versión en PyPI" src="https://img.shields.io/pypi/v/poseidon-agent" />
+  </a>
   <a href="https://github.com/MrErov/poseidon-agent/releases/latest">
     <img alt="Última release" src="https://img.shields.io/github/v/release/MrErov/poseidon-agent?include_prereleases&sort=semver" />
   </a>
@@ -24,7 +27,7 @@
   </a>
 </p>
 
-**Estado: Alpha (v4.7.0), en desarrollo activo.** Poseidon Agent es un CLI local en etapa temprana para desarrolladores que usan Claude Code, Codex, OpenCode o Antigravity. Conduce a esos agentes por seis fases fijas, guarda artefactos revisables y **bloquea la fase de TDD antes de que pueda llamar a un modelo hasta que la especificación (spec) pase una auditoría ciega**. Úselo cuando quiera un rastro de revisión para código escrito por agentes; no es un servicio alojado, un sandbox ni un reemplazo de su agente de codificación.
+**Estado: Alpha (v4.8.0), en desarrollo activo.** Poseidon Agent es un CLI local en etapa temprana para desarrolladores que usan Claude Code, Codex, OpenCode o Antigravity. Conduce a esos agentes por seis fases fijas, guarda artefactos revisables y **bloquea la fase de TDD antes de que pueda llamar a un modelo hasta que la especificación (spec) pase una auditoría ciega**. Úselo cuando quiera un rastro de revisión para código escrito por agentes; no es un servicio alojado, un sandbox ni un reemplazo de su agente de codificación.
 
 ## Vea la compuerta en acción
 
@@ -45,13 +48,22 @@ $ poseidon demo
 
 [Versión SVG estática](docs/assets/demo.svg) de la grabación.
 
+## Cuándo NO usar Poseidon
+
+- **Ediciones rápidas de un solo archivo:** use Claude Code, Codex, OpenCode o Antigravity directamente — el flujo por fases solo lo frenará.
+- **Prototipos desechables:** si no va a revisar ni mantener el resultado, una compuerta de auditoría ciega añade fricción sin retorno.
+- **Equipos sin revisión humana de la spec:** Poseidon asume un Navigator que revisa hallazgos y aprueba la spec antes de implementar.
+- **Necesidad de sandbox de sistema operativo:** Poseidon aísla contexto y verifica el alcance de escritura post-hoc; no es un contenedor ni un sandbox de SO.
+
 ## Inicio rápido
 
-Requiere **Python 3.10+** y un CLI local de codificación (Claude Code, Codex, OpenCode o Antigravity) o credenciales de proveedor LiteLLM. Poseidon **aún no está en PyPI**; instálelo desde Git o descargue un binario independiente de [Releases](https://github.com/MrErov/poseidon-agent/releases/latest).
+Requiere **Python 3.10+** y un CLI local de codificación (Claude Code, Codex, OpenCode o Antigravity) o credenciales de proveedor LiteLLM. Instale desde PyPI con `uv` o descargue un binario independiente de [Releases](https://github.com/MrErov/poseidon-agent/releases/latest).
 
 ```bash
-# 1. Instale desde Git con el extra api que usa la configuración por defecto
-uv tool install "poseidon-agent[api] @ git+https://github.com/MrErov/poseidon-agent"
+# 1. Instale desde PyPI con [api] si usa la configuración por defecto (`api`)
+uv tool install "poseidon-agent[api]"
+# ¿Solo usa un CLI local (Claude Code, Codex, OpenCode, Antigravity)? Sin extra:
+# uv tool install poseidon-agent
 
 # 2. Pruebe la compuerta offline: sin config, sin red, sin clave API
 poseidon demo
@@ -108,7 +120,7 @@ Para profundizar, vea la [guía de arquitectura](docs/es/architecture.md), la [g
 - **Corte vertical:** las herramientas de tests UI y las convenciones de migración de base de datos siguen al repositorio; la lista de observación es texto de chat en vez de una plantilla guardada.
 - **Drift:** encuentra archivos injustificados pero no funciones sin uso; no tiene umbral de complejidad, auditoría de dependencias ni retiro automático de overrides; se ejecuta por spec sin reauditoría entre contextos.
 
-**Seguridad y soporte.** Software Alpha: las correcciones de seguridad cubren `4.7.x`, y solo la última release etiquetada las recibe. Reporte vulnerabilidades en privado mediante [GitHub security advisories](https://github.com/MrErov/poseidon-agent/security/advisories/new); no abra un issue público. La política prevé un acuse en 72 horas. El aislamiento de memoria **no** es un sandbox: un CLI local puede escribir archivos igualmente, así que ejecute fases sobre código que ya haya guardado en un commit y mantenga `.env` fuera de Git. Política completa: [SECURITY.md](SECURITY.md).
+**Seguridad y soporte.** Software Alpha: las correcciones de seguridad cubren `4.8.x`, y solo la última release etiquetada las recibe. Reporte vulnerabilidades en privado mediante [GitHub security advisories](https://github.com/MrErov/poseidon-agent/security/advisories/new); no abra un issue público. La política prevé un acuse en 72 horas. El aislamiento de memoria **no** es un sandbox: un CLI local puede escribir archivos igualmente, así que ejecute fases sobre código que ya haya guardado en un commit y mantenga `.env` fuera de Git. Política completa: [SECURITY.md](SECURITY.md).
 
 ## Documentación
 

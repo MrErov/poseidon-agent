@@ -9,6 +9,16 @@
 - Una suscripción de codificación con IA con un CLI instalado: [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), [OpenCode](https://opencode.ai) o Antigravity CLI (`agy`)
 - O, si prefiere pay-per-token: una clave API para LiteLLM (NVIDIA NIM, OpenAI, Anthropic...)
 
+## Instale desde PyPI
+
+```bash
+# Configuración por defecto (`executor: api`, proveedores LiteLLM)
+uv tool install "poseidon-agent[api]"
+
+# Solo CLI local (Claude Code, Codex, OpenCode o Antigravity vía --executor o `poseidon config init`)
+uv tool install poseidon-agent
+```
+
 ## Instale desde fuente
 
 ```bash

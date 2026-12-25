@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10
+    import tomli as tomllib
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,37 +31,92 @@ GUIDE_BY_LOCALE = {
 _MERMAID_BLOCK_RE = re.compile(r"```mermaid\s*\n(.*?)```", re.DOTALL)
 
 
-# --- T-1 (AC-1): CHANGELOG.md [Unreleased] covers US-031..US-042 -----------
+# --- US-045 T-1 (AC-1) & T-2 (AC-2): Version, metadata, lockfile, SECURITY, CHANGELOG ---
 
 
-def test_t1_changelog_unreleased_covers_us031_through_us042_and_version_stays_470() -> None:
+def test_us045_t1_package_metadata_version_lock_and_security() -> None:
+    pyproject_data = tomllib.loads(
+        (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    project = pyproject_data["project"]
+    assert project["version"] == "4.8.0"
+    assert (
+        project["description"]
+        == "Deterministic phase-governed execution engine for Keel Nav."
+    )
+    assert project["urls"] == {
+        "Homepage": "https://poseidon-agent.apposters.com/",
+        "Repository": "https://github.com/MrErov/poseidon-agent",
+        "Issues": "https://github.com/MrErov/poseidon-agent/issues",
+        "Changelog": "https://github.com/MrErov/poseidon-agent/blob/main/CHANGELOG.md",
+    }
+
+    version_py = (REPO_ROOT / "src" / "poseidon" / "version.py").read_text(
+        encoding="utf-8"
+    )
+    assert '__version__ = "4.8.0"' in version_py
+
+    lock_text = (REPO_ROOT / "uv.lock").read_text(encoding="utf-8")
+    assert re.search(
+        r'name = "poseidon-agent"\s+version = "4\.8\.0"', lock_text
+    ), "uv.lock must record poseidon-agent at version 4.8.0"
+    if shutil.which("uv"):
+        lock_check = subprocess.run(
+            ["uv", "lock", "--check", "--offline"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert lock_check.returncode == 0, lock_check.stderr
+
+    security = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    assert re.search(r"\|\s*4\.8\.x\s*\|\s*Yes\s*\|", security)
+    assert re.search(r"\|\s*<\s*4\.8\s*\|\s*No\s*\|", security)
+    assert "| 4.7.x" not in security
+
+
+def test_t1_changelog_promotes_us028_through_us045_to_480() -> None:
     changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     headings = [line.strip() for line in changelog.splitlines() if line.startswith("## ")]
-    assert len(headings) >= 2
+    assert len(headings) >= 3
     assert headings[0] == "## [Unreleased]"
-    assert headings[1].startswith("## [4.7.0]")
+    assert headings[1] == "## [4.8.0] - 2026-12-24"
+    assert headings[2].startswith("## [4.7.0]")
 
-    unreleased_section = changelog.split(headings[1], 1)[0]
+    unreleased_body = changelog.split(headings[0], 1)[1].split(headings[1], 1)[0]
+    assert unreleased_body.strip() == "", "## [Unreleased] must be empty"
+
+    release_section = changelog.split(headings[1], 1)[1].split(headings[2], 1)[0]
     bullet_lines = [
-        line for line in unreleased_section.splitlines() if line.lstrip().startswith("- **")
+        line for line in release_section.splitlines() if line.lstrip().startswith("- **")
     ]
     bullets_blob = "\n".join(bullet_lines)
-    for number in range(31, 43):
+    for number in range(28, 46):
         spec_id = f"US-0{number}"
-        assert spec_id in bullets_blob, f"{spec_id} missing from CHANGELOG [Unreleased] bullets"
-
-    pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "4.7.0"' in pyproject
+        assert spec_id in bullets_blob, f"{spec_id} missing from CHANGELOG [4.8.0] bullets"
 
 
-# --- T-2 (AC-2): Trilingual READMEs ----------------------------------------
+# --- T-2 / US-045 T-4 (AC-4): Trilingual READMEs ---------------------------
+
+_WHEN_NOT_HEADINGS = {
+    "en": "## When NOT to use Poseidon",
+    "es": "## Cuándo NO usar Poseidon",
+    "pt": "## Quando NÃO usar o Poseidon",
+}
+_QUICKSTART_HEADINGS = {
+    "en": "## Quickstart",
+    "es": "## Inicio rápido",
+    "pt": "## Início rápido",
+}
 
 
 @pytest.mark.parametrize("locale", ("en", "es", "pt"))
-def test_t2_readmes_reflect_us031_through_us042_capabilities(locale: str) -> None:
+def test_t2_readmes_reflect_v480_pypi_when_not_and_capabilities(locale: str) -> None:
     text = README_BY_LOCALE[locale].read_text(encoding="utf-8")
     for token in (
-        "v4.7.0",
+        "v4.8.0",
+        "4.8.x",
         "English",
         "Español",
         "Português",
@@ -65,8 +127,31 @@ def test_t2_readmes_reflect_us031_through_us042_capabilities(locale: str) -> Non
         "audit_round",
         "drift_round",
         "write_scope",
+        "https://pypi.org/project/poseidon-agent/",
+        "https://img.shields.io/pypi/v/poseidon-agent",
+        'uv tool install "poseidon-agent[api]"',
+        "uv tool install poseidon-agent",
     ):
         assert token in text, f"{token!r} missing from {locale} README"
+
+    assert "git+https://" not in text, f"git+https:// install left in {locale} README"
+
+    when_not = _WHEN_NOT_HEADINGS[locale]
+    quickstart = _QUICKSTART_HEADINGS[locale]
+    assert when_not in text, f"{when_not!r} missing from {locale} README"
+    assert quickstart in text, f"{quickstart!r} missing from {locale} README"
+    when_pos = text.index(when_not)
+    quick_pos = text.index(quickstart)
+    assert when_pos < quick_pos, f"{when_not!r} must precede {quickstart!r}"
+
+    between = text[when_pos + len(when_not) : quick_pos]
+    bullets = [line.strip() for line in between.splitlines() if line.lstrip().startswith("- ")]
+    assert len(bullets) == 4, f"expected 4 bullets in {locale} {when_not}, got {len(bullets)}"
+    lowered = "\n".join(bullets).lower()
+    assert "claude code" in lowered and "codex" in lowered
+    assert "prototyp" in lowered or "prototip" in lowered or "protótip" in lowered
+    assert "spec" in lowered
+    assert "sandbox" in lowered
 
 
 # --- T-3 (AC-3): Trilingual observability guides ---------------------------
@@ -143,8 +228,33 @@ def test_t4_architecture_guides_document_antigravity_gates_and_bootstrapping(
         "US-041",
         "CONTEXT_DOC_PATTERN",
         "MAX_BOOTSTRAPPED_SCOPE_FILES",
+        ".meta-skills/02..05",
+        "SpecStateMachine",
+        "ADR-0001",
     ):
         assert token in text, f"{token!r} missing from {locale} architecture guide"
+
+
+@pytest.mark.parametrize("locale", ("en", "es", "pt"))
+def test_us045_t5_installation_and_quickstart_use_pypi_and_keep_binaries(
+    locale: str,
+) -> None:
+    install_text = GUIDE_BY_LOCALE[locale]("installation").read_text(encoding="utf-8")
+    quick_text = GUIDE_BY_LOCALE[locale]("quickstart").read_text(encoding="utf-8")
+
+    for name, body in (("installation", install_text), ("quickstart", quick_text)):
+        assert 'uv tool install "poseidon-agent[api]"' in body, (
+            f"missing [api] PyPI install in {locale} {name}"
+        )
+        assert "uv tool install poseidon-agent" in body, (
+            f"missing no-extra PyPI install in {locale} {name}"
+        )
+        assert "git+https://" not in body, f"stale git+https:// install in {locale} {name}"
+        assert "releases/latest" in body, f"missing standalone binary link in {locale} {name}"
+
+    assert "uv pip install -e ." in install_text, (
+        f"missing source install in {locale} installation guide"
+    )
 
 
 # --- T-5 (AC-5): Context overview, dependency map, and risk register -------

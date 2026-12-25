@@ -5,8 +5,11 @@
 **Use el plan de IA que ya tiene.** Poseidon conduce Claude Code, Codex, OpenCode o Antigravity a través de seis fases con gates; nunca pide su propia clave API.
 
 ```bash
-# 1. Instale (Python 3.10+). Aún no está en PyPI, así que instale desde Git.
-uv tool install "git+https://github.com/MrErov/poseidon-agent"
+# 1. Instale desde PyPI (Python 3.10+)
+#    Solo CLI local (Claude Code, Codex, OpenCode, Antigravity):
+uv tool install poseidon-agent
+#    Si usa el ejecutor `api` por defecto (LiteLLM):
+#    uv tool install "poseidon-agent[api]"
 # ¿Sin Python? Descargue un binario standalone de Releases:
 # https://github.com/MrErov/poseidon-agent/releases/latest
 

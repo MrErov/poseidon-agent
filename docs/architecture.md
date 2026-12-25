@@ -32,7 +32,7 @@ graph LR
 
 <img src="assets/diagrams/memory-model.svg" alt="Poseidon's three-layer memory model: Cold Memory from .meta-skills, fresh Hot Memory per call, and opt-in Context with Graphify" width="100%">
 
-- **Cold Memory:** instructions resolved from `.meta-skills/` using a phase alias or exact filename; phases belong to the target project, not to Poseidon.
+- **Cold Memory:** instructions resolved from `.meta-skills/` using a phase alias or exact filename; phases belong to the target project, not to Poseidon. Bundled `.meta-skills/02..05` are the engine-owned state variant of Keel Nav (`00`/`01` remain unchanged; `02..05` follow the Keel Nav protocol while delegating spec frontmatter transitions exclusively to `SpecStateMachine` per `ADR-0001`).
 - **Hot Memory:** a new message list for every call, with no previous history.
 - **Context & pre-turn bootstrapping (US-041):** explicit `--context` is injected verbatim before `--spec` into Hot Memory. When `--context` is omitted, Phase 1b pre-loads `audit_round` and confined `docs/context/*.md` matched via `CONTEXT_DOC_PATTERN`, and Phase 4 pre-loads `drift_round`, `goldfish_audit`, and a bounded `write_scope` inventory capped at `MAX_BOOTSTRAPPED_SCOPE_FILES` (25) paths/line counts without dumping source contents.
 - **Goldfish Audit:** any phase resolved as `02-egm-goldfish-audit` displays its memory-isolation warning and runs without history.

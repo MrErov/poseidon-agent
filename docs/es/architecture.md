@@ -32,7 +32,7 @@ graph LR
 
 <img src="../assets/diagrams/es/memory-model.svg" alt="Modelo de memoria de tres capas de Poseidon: memoria fría desde .meta-skills, memoria caliente nueva por llamada y contexto opcional con Graphify" width="100%">
 
-- **Memoria Fría:** instrucciones resueltas de `.meta-skills/` usando alias de fase o nombre exacto de archivo; fases pertenecen al proyecto objetivo, no a Poseidon.
+- **Memoria Fría:** instrucciones resueltas de `.meta-skills/` usando alias de fase o nombre exacto de archivo; fases pertenecen al proyecto objetivo, no a Poseidon. Las `.meta-skills/02..05` empaquetadas son la variante de estado administrado por el motor de Keel Nav (`00`/`01` se mantienen iguales; `02..05` siguen el protocolo Keel Nav delegando las transiciones de frontmatter exclusivamente a `SpecStateMachine` según `ADR-0001`).
 - **Memoria Caliente:** nueva lista de mensajes para cada llamada, sin historial previo.
 - **Contexto y pre-carga determinista (US-041):** un `--context` explícito se inyecta verbatim antes de `--spec` en la Memoria Caliente. Si se omite `--context`, la Fase 1b pre-carga `audit_round` y los `docs/context/*.md` confinados encontrados vía `CONTEXT_DOC_PATTERN`, y la Fase 4 pre-carga `drift_round`, `goldfish_audit` y un inventario acotado de `write_scope` con tope `MAX_BOOTSTRAPPED_SCOPE_FILES` (25) rutas/líneas sin volcar contenido de código.
 - **Auditoría Goldfish:** cualquier fase resuelta como `02-egm-goldfish-audit` muestra su aviso de aislamiento de memoria y corre sin historial.

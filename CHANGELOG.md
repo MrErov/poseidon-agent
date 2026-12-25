@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [4.8.0] - 2026-12-24
+
 ### Added
 - **Single state owner and unified artifact validation (US-028)**: Poseidon owns spec lifecycle transitions; bundled skills and prompts no longer instruct agents to write spec metadata, and phase artifacts pass one strict validator before saving or transitioning.
 - **Opt-in write scope gate (US-029)**: `poseidon run --scope-gate MODE` (`off|observe|enforce`, default `off`) snapshots the workspace before execution and detects out-of-scope changes afterwards; `enforce` blocks the run and writes a rollback-compatible report.
@@ -15,9 +17,11 @@
 - **Opt-in scrubbed CLI traces and step telemetry (US-039)**: `POSEIDON_TRACE=1` writes secret-scrubbed traces (capped at `256 KiB`) to `.poseidon/traces/<run_id>.jsonl`, preserves partial stdout on `TimeoutExpired`, and emits additive `step_count` on `llm_response` for Antigravity runs.
 - **Antigravity flags, configurable CLI timeouts, and fail-closed timeout adoption (US-040)**: Antigravity passes `--disable-slash-commands` by default; `config.yaml` supports `cli_timeout_seconds` and `roles.<r>.timeout_seconds` (`role > cli_timeout_seconds > 300.0`); post-timeout runs adopt newly written valid owned artifacts fail-closed after `_kill_process_tree`, emitting `artifact_adopted_after_timeout`.
 - **Deterministic pre-turn bootstrapping for Phases 1b and 4 (US-041)**: when `--context` is omitted, Phase 1b pre-loads `audit_round` and confined referenced `docs/context/*.md` (`CONTEXT_DOC_PATTERN`), and Phase 4 pre-loads `drift_round`, `goldfish_audit`, and a bounded `write_scope` inventory (`MAX_BOOTSTRAPPED_SCOPE_FILES = 25`), preserving explicit `--context` verbatim.
+- **Harness status JSON contract and Phase 1b resume guard (US-044)**: `poseidon status --json [--spec PATH]` emits deterministic schema-v1 JSON (`next_action`, state-machine `gate`, sorted `blockers`, separate `requires_navigator_approval`, static safe error details on exit `2`) documented in `docs/harness-contract.md`, and Phase 1b (`goldfish`) rejects `--resume` fail-closed across `api` and `herdr`.
+- **PyPI OIDC release workflow and onboarding clarity (US-045)**: prepared `4.8.0` metadata and `[project.urls]`, added a tag-gated `publish-pypi` OIDC job (`environment: pypi`) to `.github/workflows/release.yml`, updated trilingual install docs for PyPI (`[api]` vs no-extra local CLI), and added an upfront "When NOT to use Poseidon" block before Quickstart.
 
 ### Changed
-- **Documentation**: architecture and state-machine docs now match the current Phase 2 artifact, lifecycle transitions and gate statuses.
+- **Documentation (US-043)**: public guides, READMEs, changelog, and context architecture maps synchronized through `US-042`, plus trilingual architecture notes documenting the engine-owned `.meta-skills/02..05` Keel Nav variant.
 - **Context docs slimming (US-042)**: `docs/context/cli.md`, `docs/context/orchestrator.md`, and `docs/context/shared_kernel.md` were condensed into living contracts (`<= 5500` chars each, `-68.7%` combined) guarded by `tests/test_context_docs_budget.py`.
 
 ## [4.7.0] - 2026-12-17

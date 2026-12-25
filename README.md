@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="readme/assets/hero.svg" width="100%" alt="Poseidon Agent: put Claude Code, Codex, OpenCode or Antigravity through six phases; TDD stays blocked until an independent audit accepts the spec. Alpha v4.7.0, Python 3.10+, MIT.">
+  <img src="readme/assets/hero.svg" width="100%" alt="Poseidon Agent: put Claude Code, Codex, OpenCode or Antigravity through six phases; TDD stays blocked until an independent audit accepts the spec. Alpha v4.8.0, Python 3.10+, MIT.">
 </p>
 
 <p align="center">
@@ -9,6 +9,9 @@
 </p>
 
 <p align="center">
+  <a href="https://pypi.org/project/poseidon-agent/">
+    <img alt="PyPI version" src="https://img.shields.io/pypi/v/poseidon-agent" />
+  </a>
   <a href="https://github.com/MrErov/poseidon-agent/releases/latest">
     <img alt="Latest release" src="https://img.shields.io/github/v/release/MrErov/poseidon-agent?include_prereleases&sort=semver" />
   </a>
@@ -24,7 +27,7 @@
   </a>
 </p>
 
-**Status: Alpha (v4.7.0), under active development.** Poseidon Agent is an early-stage, self-hosted CLI for developers using Claude Code, Codex, OpenCode, or Antigravity. It runs those agents through six fixed phases, saves reviewable artifacts, and **blocks the TDD phase before it can call a model until the spec passes a blind audit**. Use it when you want a review trail for agent-written code; it is not a hosted service, a sandbox, or a replacement for your coding agent.
+**Status: Alpha (v4.8.0), under active development.** Poseidon Agent is an early-stage, self-hosted CLI for developers using Claude Code, Codex, OpenCode, or Antigravity. It runs those agents through six fixed phases, saves reviewable artifacts, and **blocks the TDD phase before it can call a model until the spec passes a blind audit**. Use it when you want a review trail for agent-written code; it is not a hosted service, a sandbox, or a replacement for your coding agent.
 
 ## See the gate work
 
@@ -45,13 +48,22 @@ $ poseidon demo
 
 [Static SVG version](docs/assets/demo.svg) of the recording.
 
+## When NOT to use Poseidon
+
+- **Quick single-file edits:** use Claude Code, Codex, OpenCode, or Antigravity directly — Poseidon's phase overhead will slow you down.
+- **Throwaway prototypes:** if you will not review or maintain the result, a blind audit gate adds friction without value.
+- **Teams without human spec review:** Poseidon assumes a Navigator reviews findings and approves specs before implementation.
+- **OS-level execution sandboxing:** Poseidon isolates prompt context and checks write scope post-hoc; it is not a container or OS sandbox.
+
 ## Quickstart
 
-Requires **Python 3.10+** and either a local coding CLI (Claude Code, Codex, OpenCode, or Antigravity) or LiteLLM provider credentials. Poseidon is **not on PyPI yet**; install from Git or download a standalone binary from [Releases](https://github.com/MrErov/poseidon-agent/releases/latest).
+Requires **Python 3.10+** and either a local coding CLI (Claude Code, Codex, OpenCode, or Antigravity) or LiteLLM provider credentials. Install from PyPI with `uv` or download a standalone binary from [Releases](https://github.com/MrErov/poseidon-agent/releases/latest).
 
 ```bash
-# 1. Install from Git with the API extra used by the generated default config
-uv tool install "poseidon-agent[api] @ git+https://github.com/MrErov/poseidon-agent"
+# 1. Install from PyPI with [api] if you use the default generated `api` config
+uv tool install "poseidon-agent[api]"
+# Using only a local CLI (Claude Code, Codex, OpenCode, Antigravity)? No extra needed:
+# uv tool install poseidon-agent
 
 # 2. Try the gate offline: no config, no network, no API key
 poseidon demo
@@ -108,7 +120,7 @@ For a deeper tour, see the [architecture guide](docs/architecture.md), [observab
 - **Vertical slice:** UI test tooling and database migration conventions follow the repo, and the observation checklist is chat text rather than a saved template.
 - **Drift:** it finds unjustified files but not unused functions, has no complexity threshold, dependency audit, or automatic override retirement, and runs per spec without cross-context re-audit.
 
-**Security and support.** Alpha software: security fixes cover `4.7.x`, and only the latest tagged release receives them. Report vulnerabilities privately through [GitHub security advisories](https://github.com/MrErov/poseidon-agent/security/advisories/new); do not open a public issue. The policy targets an acknowledgement within 72 hours. Memory isolation is **not** a sandbox: a local CLI can still write files, so run phases over code you have already committed and keep `.env` out of git. Full policy: [SECURITY.md](SECURITY.md).
+**Security and support.** Alpha software: security fixes cover `4.8.x`, and only the latest tagged release receives them. Report vulnerabilities privately through [GitHub security advisories](https://github.com/MrErov/poseidon-agent/security/advisories/new); do not open a public issue. The policy targets an acknowledgement within 72 hours. Memory isolation is **not** a sandbox: a local CLI can still write files, so run phases over code you have already committed and keep `.env` out of git. Full policy: [SECURITY.md](SECURITY.md).
 
 ## Documentation
 

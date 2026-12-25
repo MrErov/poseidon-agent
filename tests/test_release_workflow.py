@@ -80,3 +80,44 @@ def test_t3_release_unix_uses_mktemp_and_python_assertions() -> None:
         assert 'first["changed"] == 8' in commands
         assert 'second["changed"] == 0' in commands
         assert "dist/poseidon" in commands
+
+
+def test_us045_t3_release_workflow_publish_pypi_oidc_contract() -> None:
+    workflow = _workflow()
+    triggers = workflow.get("on") or workflow.get(True)
+    assert isinstance(triggers, dict)
+    assert "v*" in triggers["push"]["tags"]
+    assert "workflow_dispatch" in triggers
+
+    job = _job("publish-pypi")
+    assert job.get("runs-on") == "ubuntu-latest"
+    assert job.get("needs") == ["build-windows", "build-linux", "build-macos"]
+    assert (
+        job.get("if")
+        == "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+    )
+    assert job.get("environment") == "pypi"
+    assert job.get("permissions") == {
+        "id-token": "write",
+        "contents": "read",
+    }
+
+    steps = _steps(job)
+    commands = _run_text(job)
+    assert "uv build --out-dir dist" in commands
+    assert "GITHUB_REF_NAME#v" in commands
+    assert "poseidon --version" in commands
+    assert any(
+        step.get("uses") == "pypa/gh-action-pypi-publish@release/v1"
+        for step in steps
+    )
+
+    job_blob = yaml.safe_dump(job)
+    for forbidden in (
+        "PYPI_API_TOKEN",
+        "TWINE_PASSWORD",
+        "UV_PUBLISH_TOKEN",
+        "secrets.PYPI",
+        "password:",
+    ):
+        assert forbidden not in job_blob
