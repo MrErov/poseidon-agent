@@ -138,7 +138,7 @@ jobs:
           }
 
       - name: Upload Windows installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: poseidon-windows-installer
           path: dist/poseidon-agent-setup.exe
@@ -146,7 +146,7 @@ jobs:
         if: always()
 
       - name: Upload Windows binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: poseidon-windows-binary
           path: dist/poseidon.exe
@@ -226,7 +226,7 @@ jobs:
         run: mv dist/poseidon dist/poseidon-linux-amd64
 
       - name: Upload Linux binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: poseidon-linux-binary
           path: dist/poseidon-linux-amd64
@@ -296,7 +296,7 @@ jobs:
         run: mv dist/poseidon dist/poseidon-macos-arm64
 
       - name: Upload macOS binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: poseidon-macos-binary
           path: dist/poseidon-macos-arm64
@@ -362,7 +362,7 @@ jobs:
 
       - name: Upload signatures
         if: env.COSIGN_PRIVATE_KEY != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: signatures
           path: dist/*.sig
