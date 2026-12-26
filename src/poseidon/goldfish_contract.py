@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import stat
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -199,12 +201,25 @@ def validate_spec_for_goldfish(
         _spec_fail("gate G5")
 
     seen: set[str] = set()
+    root_resolved = root.resolve()
     for match in _CONTEXT_DOC_PATTERN.finditer(spec_content):
         reference = match.group(0)
         if reference in seen:
             continue
         seen.add(reference)
-        if not (root / reference).is_file():
+        cursor = root_resolved
+        valid_doc = True
+        for part in reference.split("/"):
+            cursor = cursor / part
+            try:
+                mode = os.lstat(cursor).st_mode
+            except OSError:
+                valid_doc = False
+                break
+            if stat.S_ISLNK(mode):
+                valid_doc = False
+                break
+        if not valid_doc or not stat.S_ISREG(mode):
             _spec_fail(f"missing context doc: {reference}")
 
 
@@ -257,6 +272,43 @@ def _pipe_data_rows(lines: list[str]) -> list[str]:
     return data_rows
 
 
+def _split_markdown_cells(row: str) -> list[str]:
+    """Split a pipe-delimited table row while preserving pipes in inline code or ``\\|``."""
+    inner = row[1:-1]
+    cells: list[str] = []
+    buf: list[str] = []
+    i = 0
+    n = len(inner)
+    while i < n:
+        ch = inner[i]
+        if ch == "`":
+            end = i
+            while end < n and inner[end] == "`":
+                end += 1
+            ticks = inner[i:end]
+            close = inner.find(ticks, end)
+            if close != -1:
+                buf.append(inner[i : close + len(ticks)])
+                i = close + len(ticks)
+                continue
+            buf.append(ticks)
+            i = end
+            continue
+        if ch == "\\" and i + 1 < n and inner[i + 1] == "|":
+            buf.append("|")
+            i += 2
+            continue
+        if ch == "|":
+            cells.append("".join(buf))
+            buf.clear()
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    cells.append("".join(buf))
+    return cells
+
+
 def _validate_findings_section(
     body_lines: list[str],
     *,
@@ -274,7 +326,7 @@ def _validate_findings_section(
     if len(data_rows) != count:
         _report_fail("invalid findings table")
     for index, row in enumerate(data_rows, start=1):
-        cells = [cell.strip() for cell in row[1:-1].split("|")]
+        cells = [cell.strip() for cell in _split_markdown_cells(row)]
         if len(cells) != 4:
             _report_fail("invalid findings table")
         finding_id, category, location, finding = cells
@@ -319,7 +371,7 @@ def _validate_overrides(body_lines: list[str], blocking_count: int) -> None:
     covered: set[int] = set()
     for index, row in enumerate(data_rows, start=1):
         cells = [
-            _strip_override_cell(cell) for cell in row[1:-1].split("|")
+            _strip_override_cell(cell) for cell in _split_markdown_cells(row)
         ]
         if len(cells) != 6:
             _report_fail("incomplete overrides")

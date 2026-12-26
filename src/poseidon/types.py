@@ -95,6 +95,7 @@ _OBSERVATION_VERDICT_PATTERN = re.compile(
 
 def _split_frontmatter(content: str) -> tuple[str, str, str] | None:
     """Separa el delimitador inicial, el cuerpo YAML y el resto del documento."""
+    content = content.removeprefix("\ufeff")
     lines = content.splitlines(keepends=True)
     if not lines or lines[0].strip() != "---":
         return None

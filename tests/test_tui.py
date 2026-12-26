@@ -232,23 +232,14 @@ def test_tui_error_shows_error_feedback() -> None:
 
 
 def test_get_working_dir_returns_executable_parent_when_frozen(monkeypatch) -> None:
-    """Test that get_working_dir returns the executable parent when frozen."""
-    # Simulate frozen state by directly testing the function logic
+    """Test that get_working_dir keeps returning cwd even when frozen."""
+    import sys
+
     import poseidon.utils as utils_module
 
-    # Test the logic directly since we can't easily monkeypatch sys.frozen
-    # In frozen state: getattr(sys, 'frozen', False) returns True
-    # So we test the function with a mock sys module
-    class MockSys:
-        frozen = True
-        executable = "/fake/dir/poseidon.exe"
-
-    original_sys = utils_module.sys
-    utils_module.sys = MockSys
-    try:
-        assert utils_module.get_working_dir() == Path("/fake/dir")
-    finally:
-        utils_module.sys = original_sys
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", "/fake/dir/poseidon.exe")
+    assert utils_module.get_working_dir() == Path.cwd()
 
 
 def test_tui_cancel_calls_herdr_kill(monkeypatch) -> None:

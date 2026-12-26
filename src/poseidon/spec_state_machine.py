@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import tempfile
 from datetime import date
 from pathlib import Path
@@ -92,16 +93,26 @@ def verify_audit_evidence(
     relative_path = _safe_relative_audit_path(metadata["goldfish_audit"])
     root_path = Path(root) if root is not None else Path.cwd()
     root_resolved = root_path.resolve()
-    candidate = root_resolved / relative_path
+    cursor = root_resolved
+    for part in relative_path.parts:
+        cursor = cursor / part
+        try:
+            part_mode = os.lstat(cursor).st_mode
+        except FileNotFoundError:
+            _evidence_fail("goldfish audit report not found")
+        except OSError:
+            _evidence_fail("invalid goldfish_audit path")
+        if stat.S_ISLNK(part_mode):
+            _evidence_fail("invalid goldfish_audit path")
+    if not stat.S_ISREG(part_mode):
+        _evidence_fail("goldfish audit report not found")
     try:
-        resolved = candidate.resolve()
+        resolved = cursor.resolve()
         inside_root = resolved.is_relative_to(root_resolved)
     except (OSError, RuntimeError):
         _evidence_fail("invalid goldfish_audit path")
     if not inside_root:
         _evidence_fail("invalid goldfish_audit path")
-    if not resolved.is_file():
-        _evidence_fail("goldfish audit report not found")
     try:
         report_text = resolved.read_text(encoding="utf-8")
     except (OSError, UnicodeError):

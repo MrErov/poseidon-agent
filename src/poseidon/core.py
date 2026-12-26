@@ -105,6 +105,7 @@ _DRIFT_GATE_STATUSES: set[str] = {
     SpecStatus.OBSERVED.value,
 }
 _DEFAULT_OVERRIDE_REASON = "audit limit override"
+_SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 class PhaseRunner:
@@ -181,11 +182,31 @@ class PhaseRunner:
         return session_file
 
     def _load_session(self, session_file: Path) -> dict[str, Any] | None:
-        """Load session state from file."""
+        """Load session state from a regular non-symlink file inside ``_session_dir``."""
         try:
-            return json.loads(session_file.read_text(encoding="utf-8"))
+            mode = os.lstat(session_file).st_mode
+        except OSError:
+            return None
+        if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+            return None
+        try:
+            data = json.loads(session_file.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return None
+        if not isinstance(data, dict):
+            return None
+        raw_messages = data.get("messages")
+        if raw_messages is not None and (
+            not isinstance(raw_messages, list)
+            or not all(
+                isinstance(msg, dict)
+                and isinstance(msg.get("role"), str)
+                and isinstance(msg.get("content"), str)
+                for msg in raw_messages
+            )
+        ):
+            data = {**data, "messages": None}
+        return data
 
     def run(
         self,
@@ -796,12 +817,39 @@ class PhaseRunner:
         # Handle session resume
         resumed_messages = None
         if resume_session and executor == "api":
-            session_file = self._session_dir / resume_session
-            if not session_file.is_file():
-                # Try to find by phase
+            session_root = self._session_dir.resolve()
+            raw_resume = Path(resume_session)
+            if raw_resume.is_absolute():
+                candidate = raw_resume
+            elif "\\" in resume_session or "/" in resume_session or resume_session in {".", ".."}:
+                raise InputValidationError(
+                    f"Invalid resume session identifier: '{resume_session}'."
+                )
+            else:
+                candidate = session_root / resume_session
+            if ".." in raw_resume.parts:
+                raise InputValidationError(
+                    f"Invalid resume session identifier: '{resume_session}'."
+                )
+            try:
+                resolved_candidate = candidate.resolve()
+            except (OSError, RuntimeError) as exc:
+                raise InputValidationError(
+                    f"Invalid resume session identifier: '{resume_session}'."
+                ) from exc
+            if resolved_candidate.parent != session_root:
+                raise InputValidationError(
+                    f"Invalid resume session identifier: '{resume_session}'."
+                )
+            session_file = candidate
+            if not raw_resume.is_absolute() and not session_file.is_file():
+                if _SESSION_ID_PATTERN.fullmatch(resume_session) is None:
+                    raise InputValidationError(
+                        f"Invalid resume session identifier: '{resume_session}'."
+                    )
                 session_file = self._session_file_path(phase, resume_session)
             session_data = self._load_session(session_file)
-            if session_data:
+            if session_data and session_data.get("messages") is not None:
                 resumed_messages = session_data.get("messages")
                 self.console.print(f"[cyan]📂 Resumed session from {session_file.name}[/cyan]")
             else:
@@ -1409,10 +1457,12 @@ class PhaseRunner:
         except yaml.YAMLError:
             return None
         for key in ("effective_verdict", "verdict", "status"):
-            if key in data:
-                value = str(data[key]).strip().lower()
-                if value:
-                    return value
+            raw = data.get(key)
+            if raw is None:
+                continue
+            value = str(raw).strip().lower()
+            if value:
+                return value
         return None
 
     @staticmethod

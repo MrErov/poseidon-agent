@@ -99,14 +99,33 @@ def _drift_verdict(
     relative = Path(recorded)
     if relative.is_absolute() or ".." in relative.parts:
         return "invalid-path"
+    cursor = root
+    for part in relative.parts:
+        if part in {"", "."}:
+            continue
+        cursor = cursor / part
+        try:
+            mode = os.lstat(cursor).st_mode
+        except FileNotFoundError:
+            return "missing-report"
+        except OSError:
+            return "invalid-path"
+        if stat.S_ISLNK(mode):
+            return "invalid-path"
     try:
-        candidate = (root / relative).resolve()
+        final_mode = os.lstat(cursor).st_mode
+    except FileNotFoundError:
+        return "missing-report"
+    except OSError:
+        return "invalid-path"
+    if stat.S_ISLNK(final_mode) or not stat.S_ISREG(final_mode):
+        return "missing-report"
+    try:
+        candidate = cursor.resolve()
         if not candidate.is_relative_to(root):
             return "invalid-path"
     except (OSError, RuntimeError):
         return "invalid-path"
-    if not candidate.is_file():
-        return "missing-report"
 
     report_fields = _read_fields(state_machine, candidate)
     if report_fields is None:
@@ -141,7 +160,11 @@ def collect_spec_info(spec_path: Path, root: Path) -> SpecInfo:
         status = "unknown"
         unreadable = True
 
-    spec_name = spec_path.name[: -len(".spec.md")]
+    spec_name = (
+        spec_path.name[: -len(".spec.md")]
+        if spec_path.name.endswith(".spec.md")
+        else spec_path.stem
+    )
     audit_rounds = _audit_round_count(root, spec_name)
     if unreadable:
         drift = "unknown"
