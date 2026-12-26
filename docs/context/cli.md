@@ -43,7 +43,7 @@ Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry syn
 ## Gotchas / Observed tech debt
 - `src/poseidon/main.py` mixes Typer handlers and interactive wizard helpers in one large file; `--resume` supports only `herdr` and `api`
 - Read-only/contract modules (`status.py`, `run_output.py`, `doctor.py`, `snapshots.py`, `model_catalog.py`, `lens.py`, `provision.py`) must never import `poseidon.core`, `litellm`, or OpenTelemetry, never follow symlinks, and never disclose secret values or endpoint URLs
-- `lens replay` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)`; `build.spec` must stay in parity with `provision.SKILL_FILES`
+- `lens replay` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)`; `build.spec` must stay in parity with `provision.SKILL_FILES`; external harness driver skill lives at `skills/poseidon-harness-driver/SKILL.md` (US-049)
 
 ## Last updated
-2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046) · 2026-12-25 (US-047) · 2026-12-25 (US-048)
+2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046) · 2026-12-25 (US-047) · 2026-12-25 (US-048) · 2026-12-25 (US-049)
