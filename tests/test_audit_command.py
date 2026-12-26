@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +21,7 @@ from poseidon.status import collect_spec_info, spec_status_entry
 
 cli = CliRunner()
 REPO_ROOT = Path(__file__).resolve().parents[1]
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 EXPECTED_KEYS = {
     "artifacts",
@@ -115,6 +117,7 @@ def test_t1_audit_help_disallowed_flags_utf8_and_zero_wizard(
 ) -> None:
     help_res = cli.invoke(app, ["audit", "--help"])
     assert help_res.exit_code == 0, help_res.stderr
+    help_stdout = _ANSI_RE.sub("", help_res.stdout)
     for allowed in (
         "--spec",
         "--executor",
@@ -128,7 +131,7 @@ def test_t1_audit_help_disallowed_flags_utf8_and_zero_wizard(
         "--override-reason",
         "--json",
     ):
-        assert allowed in help_res.stdout
+        assert allowed in help_stdout
     for disallowed in (
         "--phase",
         "--context",
@@ -138,7 +141,7 @@ def test_t1_audit_help_disallowed_flags_utf8_and_zero_wizard(
         "--test-command",
         "--allow-unverified-tdd",
     ):
-        assert disallowed not in help_res.stdout
+        assert disallowed not in help_stdout
 
     monkeypatch.chdir(tmp_path)
     spec = _write_spec(tmp_path, name="US-048-t1")
