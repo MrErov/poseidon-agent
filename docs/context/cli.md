@@ -4,17 +4,18 @@
 Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry sync, model inspection, workspace mirroring, snapshots, lens replay, provisioning, and offline diagnostics.
 
 ## Responsibilities
-- Parse subcommands (`run`, `audit`, `status`, `demo`, `tui`, `doctor`, `config`, `mcp`, `models`, `checks`, `snapshot`, `lens`, `workspace`, `provision`, `clean`) and interactive wizard flows
-- Resolve execution settings via `ConfigManager` (`CLI > role > phase_roles > default_role > defaults`) and wire `PhaseRunner` (including local CLI `timeout_seconds` and Herdr delegator)
-- Forward run governance flags in normal and API `--resume` paths: `--force`, `--approved-by`, `--override-reason` (audit-limit override provenance), `--scope-gate` (`off|observe|enforce`), `--test-command`, and `--allow-unverified-tdd`
-- Expose strictly read-only offline surfaces: `status` (spec status, audit counts, confined drift verdicts, `audit=ok|missing|invalid`, observability flags), `doctor` (binary overrides, dependency metadata, OTLP URL syntax, `--strict` hygiene, `--security` trust-boundary rows), `checks verify` (US-036: includes `tdd_evidence_path` in `_ALLOWED_FIELDS` and unsafe-path confinement), `models check`, `lens replay|live`, and `provision plan`
+- Parse subcommands (`run`, `audit`, `approve`, `observe`, `status`, `demo`, `tui`, `doctor`, `config`, `mcp`, `models`, `checks`, `snapshot`, `lens`, `workspace`, `provision`, `clean`) and interactive wizard flows
+- Resolve settings via `ConfigManager` (`CLI > role > phase_roles > default_role > defaults`) and wire `PhaseRunner` (`timeout_seconds`, Herdr)
+- Forward governance flags in normal and API `--resume` paths: `--force`, `--approved-by`, `--override-reason`, `--scope-gate` (`off|observe|enforce`), `--test-command`, `--allow-unverified-tdd`
+- Expose read-only offline surfaces: `status` (spec status, audit counts, drift verdicts, `audit=ok|missing|invalid`, observability flags), `doctor` (binaries, deps, OTLP syntax, `--strict`, `--security`), `checks verify` (US-036: `tdd_evidence_path` in `_ALLOWED_FIELDS`, path confinement), `models check`, `lens replay|live`, `provision plan`
 - Expose dry-run-by-default mutating surfaces requiring `--apply`: `clean`, `snapshot restore`, and `provision apply` (atomic per-file writes with repo-local backups)
 
 ## Public interface
 - `poseidon` — Typer entry point (`src/poseidon/main.py:app`)
-- `poseidon run` — Run a phase (`--phase`, `--spec`, `--context`, `--role`, `--executor`, `--model`, `--resume`, `-i/--interactive`, `--json` [US-047 non-interactive canonical schema-v1 JSON via `run_output.py`, Rich/errors to `stderr`], `--force`, `--approved-by`, `--override-reason`, `--scope-gate`, `--test-command`, `--allow-unverified-tdd`)
-- `poseidon audit` — Non-interactive Phase 1b blind audit (`--spec`, `--executor`, `--model`, `--role`, `--herdr-agent`, `--debug`, `--force`, `--approved-by`, `--override-reason`, `--json`; US-048: no `--context`/`--resume`/`-i`, confined-spec pre-check, 19-key JSON)
-- `poseidon status [--json] [--spec PATH]` — Phases, default role, `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid`, `jsonl/traces/metrics` flags (no endpoints); `--json` emits schema-v1 harness contract (`next_action`, `gate`, `blockers`, `requires_navigator_approval`, exit `0`/`2`)
+- `poseidon run` — Run a phase (`--phase`, `--spec`, `--context`, `--role`, `--executor`, `--model`, `--resume`, `-i/--interactive`, `--json` [US-047 schema-v1 JSON via `run_output.py`, Rich/errors to `stderr`], `--force`, `--approved-by`, `--override-reason`, `--scope-gate`, `--test-command`, `--allow-unverified-tdd`)
+- `poseidon audit` — Non-interactive Phase 1b blind audit (`--spec`, `--executor`, `--model`, `--role`, `--herdr-agent`, `--debug`, `--force`, `--approved-by`, `--override-reason`, `--json`; US-048: confined-spec pre-check, 19-key JSON)
+- `poseidon approve` / `poseidon observe` — Offline human-Navigator decisions via `human_decisions.py` (US-050: `audited->approved`, `approved|implemented->observed` + `.observation.md`, 16-key `--json`, exit `0`/`1`/`2`)
+- `poseidon status [--json] [--spec PATH]` — Phases, default role, `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid`, `jsonl/traces/metrics` flags; `--json` emits schema-v1 harness contract (`next_action`, `gate`, `blockers`, `requires_navigator_approval`, exit `0`/`2`)
 - `poseidon demo` / `poseidon tui` — Offline gate walkthrough / Textual TUI
 - `poseidon doctor [--strict] [--security]` — Offline env (US-046 `resolve_effective_skill` for 6 canonical skills), hygiene, and trust-boundary checks
 - `poseidon clean [--apply]` — Archive superseded audits and root scratch files to `.poseidon/archive/`
@@ -42,8 +43,8 @@ Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry syn
 
 ## Gotchas / Observed tech debt
 - `src/poseidon/main.py` mixes Typer handlers and interactive wizard helpers in one large file; `--resume` supports only `herdr` and `api`
-- Read-only/contract modules (`status.py`, `run_output.py`, `doctor.py`, `snapshots.py`, `model_catalog.py`, `lens.py`, `provision.py`) must never import `poseidon.core`, `litellm`, or OpenTelemetry, never follow symlinks, and never disclose secret values or endpoint URLs
-- `lens replay` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)`; `build.spec` must stay in parity with `provision.SKILL_FILES`; external harness driver skill lives at `skills/poseidon-harness-driver/SKILL.md` (US-049)
+- Read-only/contract modules (`status.py`, `run_output.py`, `human_decisions.py`, `doctor.py`, `snapshots.py`, `model_catalog.py`, `lens.py`, `provision.py`) never import `poseidon.core`, `litellm`, or OpenTelemetry, never follow symlinks, and never disclose secrets/URLs
+- `lens replay` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)`; `build.spec` mirrors `provision.SKILL_FILES`; external driver skill: `skills/poseidon-harness-driver/SKILL.md` (US-049)
 
 ## Last updated
-2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046) · 2026-12-25 (US-047) · 2026-12-25 (US-048) · 2026-12-25 (US-049)
+2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046..049) · 2026-12-26 (US-050)

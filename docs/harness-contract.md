@@ -78,7 +78,7 @@ Read-only inspection of workspace phases, observability flags (never endpoint va
 
 1. **`gate` is strictly the state-machine gate:** `"blocked"` iff `len(blockers) > 0`, `"pass"` iff `len(blockers) == 0`. It never mixes human-approval policy into engine readiness.
 2. **`requires_navigator_approval` is a separate driver policy signal:**
-   - `true` when `status == "audited"` and `audit_evidence == "ok"`: drivers must require `requires_navigator_approval == false` (or explicit Navigator confirmation) before invoking Phase 2. No CLI `approve` command exists today.
+   - `true` when `status == "audited"` and `audit_evidence == "ok"`: drivers must require `requires_navigator_approval == false` (or explicit Navigator confirmation) before invoking Phase 2. Human Navigators record approval via `poseidon approve --spec PATH --approved-by NAME [--reason TEXT] [--json]` (external harnesses must never invoke it autonomously).
    - `true` when `next_action == "run:1b"` and `audit_rounds >= MAX_AUDIT_ROUNDS` (`3`): requires Navigator override via `--force --approved-by NAME`.
 3. **Unreadable confined specs** (discovered or passed via `--spec`) exit `0` with `status: "unknown"`, `drift: "unknown"`, `audit_evidence: "invalid"`, `gate: "blocked"`, `next_action: "none"`, `blockers: ["spec-unreadable"]`.
 
@@ -158,6 +158,18 @@ First-class non-interactive entry point for Phase 1b (`goldfish`) blind specific
 - **Allowed options:** `--spec`, `--executor`, `--model`, `--role`, `--herdr-agent`, `--debug/--no-debug`, `--force`, `--approved-by`, `--override-reason`, `--json`.
 - **Spec & confinement pre-checks (before `load_dotenv`/`ConfigManager`/`PhaseRunner`):** auto-detects `--spec` only when `specs/` contains exactly one `*.spec.md`; both explicit `--spec` and the unique auto-detected candidate must pass `resolve_confined_spec(candidate, root)`. Invalid CLI `--executor`, blank `--spec`, missing `--spec` with `0` or `> 1` specs, or unconfined/missing/symlinked specs fail closed with `exit 2` (in `--json`: canonical 19-key envelope with `error: "invalid-arguments"`, `phase: "1b"`, `executor: null`, `model: null`, `spec: null`, `run_id: null`, `duration_seconds: 0.0`, `usage: null`, `artifacts: []`, empty `stderr`).
 - **JSON contract (`--json`):** reuses the exact 19-key `schema_version: 1` canonical envelope from `poseidon run --json` (`phase: "1b"`), with identical exit codes (`0` for `audited`/`rejected`, `1` for post-precheck runtime/domain/executor errors, `2` for `invalid-arguments`/`config-invalid`) and `stderr` routing for Rich/Markdown/`--debug`/executor diagnostics.
+
+## `poseidon approve` & `poseidon observe`
+
+Non-interactive offline human-Navigator decision commands backed by `SpecStateMachine` and `verify_audit_evidence` (zero LLM, network, subprocess, or `questionary` calls). External harnesses must never invoke `poseidon approve` or `poseidon observe` autonomously.
+
+- **`poseidon approve --spec PATH --approved-by NAME [--reason TEXT] [--json]`:** transitions a confined `audited` spec with valid historical audit evidence (`audit=ok`) atomically to `approved` without adding spec frontmatter keys, and emits best-effort `human_approval` to `.poseidon/logs/poseidon.log.jsonl` when `POSEIDON_LOG_JSON=1`.
+- **`poseidon observe --spec PATH --verdict approved|failed|blocked --observed-by NAME [--notes TEXT] [--json]`:** validates `approved`/`implemented` status and historical audit evidence, atomically writes/overwrites `specs/<spec_name>.observation.md` (matching `templates/observation-report.template.md`; failing closed on symlinked `specs/` or target), transitions spec `status` to `observed` only when normalized `verdict == "approved"` (rolling back the observation file if `transition()` fails), and emits best-effort `human_observation` when `POSEIDON_LOG_JSON=1`.
+- **Canonical 16-key `schema_version: 1` envelope (`--json`, `stdout` only, empty `stderr`, zero ANSI):** `actor`, `artifact`, `blockers`, `command` (`"approve"` or `"observe"`), `detail`, `error`, `exit_code` (`0`, `1`, `2`), `gate`, `next_action`, `ok`, `reason`, `requires_navigator_approval`, `schema_version` (`1`), `spec`, `spec_status`, `verdict`.
+- **Exit codes & error codes:**
+  - `exit 0` (`ok: true`, `error: null`, `detail: null`): refreshed `spec_status_entry` fields (`approve`: `spec_status: "approved"`, `next_action: "run:2"`, `requires_navigator_approval: false`; `observe`: `spec_status: "observed"`, `next_action: "run:4"` on `approved`, unchanged `spec_status` on `failed`/`blocked`).
+  - `exit 2` (`ok: false`, `actor/reason/spec/spec_status/artifact/verdict: null`, `gate: "blocked"`, `next_action: "none"`, `blockers: []`, `requires_navigator_approval: false`): `invalid-arguments` (fixed static detail), `spec-outside-workspace` (`"spec path is outside workspace"`), `spec-not-found` (`"spec not found or not a regular file"`). Native Click/Typer omitted-required-option errors exit `2` on `stderr`.
+  - `exit 1` (`ok: false`, same null error fields, sanitized single-line `detail` capped at `500` chars): `gate-blocked`, `illegal-transition`, `artifact-save-failed`.
 
 ## Phase 1b Blind Isolation & Keel Nav Variant
 

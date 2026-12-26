@@ -66,6 +66,10 @@ poseidon run --phase 1a --spec specs/US-001.md --resume
 # Execute uma auditoria cega Goldfish (Fase 1b) sem --context nem --resume (JSON canônico opcional)
 poseidon audit --spec specs/US-001.spec.md --json
 
+# Registre aprovação humana do Navigator (audited -> approved) ou observação ODD offline
+poseidon approve --spec specs/US-001.spec.md --approved-by "Navigator" --reason "Revisado" --json
+poseidon observe --spec specs/US-001.spec.md --verdict approved --observed-by "Navigator" --notes "Smoke ok" --json
+
 # Verificar sidecar declarativo (.checks.yaml) contra manifestos de evidência
 poseidon checks verify specs/US-001.spec.md --json
 

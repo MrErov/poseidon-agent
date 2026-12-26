@@ -44,13 +44,22 @@ from poseidon.doctor import (
     security_checks,
 )
 from poseidon.exceptions import (
+    ArtifactSaveError,
     CompletionError,
     DelegationError,
     GateError,
+    IllegalTransitionError,
     InputValidationError,
     PoseidonError,
 )
 from poseidon.herdr_delegator import HerdrDelegator
+from poseidon.human_decisions import (
+    OBSERVE_VERDICTS,
+    approve_spec,
+    build_decision_payload,
+    observe_spec,
+    render_decision_json,
+)
 from poseidon.hygiene import apply_moves, plan_audit_archive, plan_scratch_archive
 from poseidon.lens import (
     _tail_once,
@@ -88,6 +97,7 @@ from poseidon.run_output import (
     classify_run_error,
     confined_relative_posix,
     render_run_json,
+    sanitize_run_detail,
 )
 from poseidon.snapshots import (
     apply_rollback,
@@ -2540,6 +2550,298 @@ def lens_live(
     except PoseidonError as exc:
         print(f"lens: {exc}", file=sys.stderr)
         raise typer.Exit(code=1) from None
+
+
+def _emit_decision_error(
+    *,
+    command: str,
+    error: str,
+    detail: str,
+    exit_code: int,
+    json_output: bool,
+) -> NoReturn:
+    if json_output:
+        payload = build_decision_payload(
+            command=command,
+            ok=False,
+            exit_code=exit_code,
+            spec=None,
+            spec_status=None,
+            verdict=None,
+            gate="blocked",
+            next_action="none",
+            blockers=[],
+            requires_navigator_approval=False,
+            actor=None,
+            reason=None,
+            artifact=None,
+            error=error,
+            detail=detail,
+        )
+        sys.stdout.write(render_decision_json(payload))
+    else:
+        sys.stderr.write(f"Error: {detail}\n")
+    raise typer.Exit(code=exit_code)
+
+
+def _precheck_actor_and_text(
+    *,
+    command: str,
+    raw_actor: str,
+    actor_flag: str,
+    raw_text: str | None,
+    text_flag: str,
+    json_output: bool,
+) -> None:
+    if any(ch in raw_actor for ch in ("\r", "\n", "\x00")):
+        _emit_decision_error(
+            command=command,
+            error="invalid-arguments",
+            detail=f"{actor_flag} contains invalid characters",
+            exit_code=2,
+            json_output=json_output,
+        )
+    if not raw_actor.strip():
+        _emit_decision_error(
+            command=command,
+            error="invalid-arguments",
+            detail=f"{actor_flag} must not be blank",
+            exit_code=2,
+            json_output=json_output,
+        )
+    if raw_text is not None and not raw_text.strip():
+        _emit_decision_error(
+            command=command,
+            error="invalid-arguments",
+            detail=f"{text_flag} must not be blank",
+            exit_code=2,
+            json_output=json_output,
+        )
+
+
+@app.command("approve")
+def approve_command(
+    spec: Annotated[
+        str,
+        typer.Option("--spec", help="Path to the audited spec file."),
+    ],
+    approved_by: Annotated[
+        str,
+        typer.Option("--approved-by", help="Navigator name recording approval."),
+    ],
+    reason: Annotated[
+        str | None,
+        typer.Option("--reason", help="Optional approval rationale."),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit canonical schema-v1 JSON on stdout."),
+    ] = False,
+) -> None:
+    """Approve an audited spec (audited -> approved) offline."""
+    _configure_utf8_output()
+    _precheck_actor_and_text(
+        command="approve",
+        raw_actor=approved_by,
+        actor_flag="--approved-by",
+        raw_text=reason,
+        text_flag="--reason",
+        json_output=json_output,
+    )
+    root = get_working_dir().resolve()
+    resolved, spec_err = resolve_confined_spec(spec, root)
+    if spec_err is not None or resolved is None:
+        err_code = spec_err or "spec-not-found"
+        detail = build_status_error_payload(err_code)["detail"]
+        _emit_decision_error(
+            command="approve",
+            error=err_code,
+            detail=detail,
+            exit_code=2,
+            json_output=json_output,
+        )
+    try:
+        result = approve_spec(
+            resolved,
+            approved_by=approved_by,
+            reason=reason,
+            root=root,
+        )
+    except InputValidationError as exc:
+        _emit_decision_error(
+            command="approve",
+            error="invalid-arguments",
+            detail=str(exc),
+            exit_code=2,
+            json_output=json_output,
+        )
+    except GateError as exc:
+        _emit_decision_error(
+            command="approve",
+            error="gate-blocked",
+            detail=sanitize_run_detail(str(exc)),
+            exit_code=1,
+            json_output=json_output,
+        )
+    except IllegalTransitionError as exc:
+        _emit_decision_error(
+            command="approve",
+            error="illegal-transition",
+            detail=sanitize_run_detail(str(exc)),
+            exit_code=1,
+            json_output=json_output,
+        )
+    except ArtifactSaveError as exc:
+        _emit_decision_error(
+            command="approve",
+            error="artifact-save-failed",
+            detail=sanitize_run_detail(str(exc)),
+            exit_code=1,
+            json_output=json_output,
+        )
+    if json_output:
+        payload = build_decision_payload(
+            command="approve",
+            ok=True,
+            exit_code=0,
+            spec=result["path"],
+            spec_status=result["status"],
+            verdict=None,
+            gate=result["gate"],
+            next_action=result["next_action"],
+            blockers=result["blockers"],
+            requires_navigator_approval=result["requires_navigator_approval"],
+            actor=result["actor"],
+            reason=result["reason"],
+            artifact=None,
+            error=None,
+            detail=None,
+        )
+        sys.stdout.write(render_decision_json(payload))
+    else:
+        sys.stdout.write(
+            f"Approved {result['path']} -> {result['status']} (by {result['actor']})\n"
+        )
+
+
+@app.command("observe")
+def observe_command(
+    spec: Annotated[
+        str,
+        typer.Option("--spec", help="Path to the approved or implemented spec file."),
+    ],
+    verdict: Annotated[
+        str,
+        typer.Option("--verdict", help="Observation verdict: approved, failed, or blocked."),
+    ],
+    observed_by: Annotated[
+        str,
+        typer.Option("--observed-by", help="Navigator name recording observation."),
+    ],
+    notes: Annotated[
+        str | None,
+        typer.Option("--notes", help="Optional observation notes."),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit canonical schema-v1 JSON on stdout."),
+    ] = False,
+) -> None:
+    """Record a human ODD observation (approved|implemented -> observed on approved)."""
+    _configure_utf8_output()
+    _precheck_actor_and_text(
+        command="observe",
+        raw_actor=observed_by,
+        actor_flag="--observed-by",
+        raw_text=notes,
+        text_flag="--notes",
+        json_output=json_output,
+    )
+    if verdict.strip().lower() not in OBSERVE_VERDICTS:
+        _emit_decision_error(
+            command="observe",
+            error="invalid-arguments",
+            detail="--verdict must be one of: approved, failed, blocked",
+            exit_code=2,
+            json_output=json_output,
+        )
+    root = get_working_dir().resolve()
+    resolved, spec_err = resolve_confined_spec(spec, root)
+    if spec_err is not None or resolved is None:
+        err_code = spec_err or "spec-not-found"
+        detail = build_status_error_payload(err_code)["detail"]
+        _emit_decision_error(
+            command="observe",
+            error=err_code,
+            detail=detail,
+            exit_code=2,
+            json_output=json_output,
+        )
+    try:
+        result = observe_spec(
+            resolved,
+            verdict=verdict,
+            observed_by=observed_by,
+            notes=notes,
+            root=root,
+        )
+    except InputValidationError as exc:
+        _emit_decision_error(
+            command="observe",
+            error="invalid-arguments",
+            detail=str(exc),
+            exit_code=2,
+            json_output=json_output,
+        )
+    except GateError as exc:
+        _emit_decision_error(
+            command="observe",
+            error="gate-blocked",
+            detail=sanitize_run_detail(str(exc)),
+            exit_code=1,
+            json_output=json_output,
+        )
+    except IllegalTransitionError as exc:
+        _emit_decision_error(
+            command="observe",
+            error="illegal-transition",
+            detail=sanitize_run_detail(str(exc)),
+            exit_code=1,
+            json_output=json_output,
+        )
+    except ArtifactSaveError as exc:
+        _emit_decision_error(
+            command="observe",
+            error="artifact-save-failed",
+            detail=sanitize_run_detail(str(exc)),
+            exit_code=1,
+            json_output=json_output,
+        )
+    if json_output:
+        payload = build_decision_payload(
+            command="observe",
+            ok=True,
+            exit_code=0,
+            spec=result["path"],
+            spec_status=result["status"],
+            verdict=result["verdict"],
+            gate=result["gate"],
+            next_action=result["next_action"],
+            blockers=result["blockers"],
+            requires_navigator_approval=result["requires_navigator_approval"],
+            actor=result["actor"],
+            reason=result["reason"],
+            artifact=result["artifact"],
+            error=None,
+            detail=None,
+        )
+        sys.stdout.write(render_decision_json(payload))
+    else:
+        sys.stdout.write(
+            f"Observed {result['path']} -> {result['status']} "
+            f"(verdict={result['verdict']}, artifact={result['artifact']}, "
+            f"by {result['actor']})\n"
+        )
 
 
 if __name__ == "__main__":
