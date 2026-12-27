@@ -57,35 +57,36 @@ $ poseidon demo
 
 ## Início rápido
 
-Requer **Python 3.10+** e um CLI local de programação (Claude Code, Codex, OpenCode ou Antigravity) ou credenciais de provedor LiteLLM. Instale do PyPI com `uv` ou baixe um binário independente dos [Releases](https://github.com/MrErov/poseidon-agent/releases/latest).
+Requer **Python 3.10+** e um CLI local de programação (Claude Code, Codex, OpenCode ou Antigravity) ou credenciais de provedor LiteLLM. Instale do PyPI com `uv` ou baixe um binário independente em [Releases](https://github.com/MrErov/poseidon-agent/releases/latest).
 
 ```bash
-# 1. Instale do PyPI com [api] se usar a configuração padrão gerada (`api`)
+# 1. Instale (somente CLI local — sem extra)
+uv tool install poseidon-agent
+# Ou inclua [api] se usar o executor `api` (LiteLLM) / configuração padrão do `provision`:
 uv tool install "poseidon-agent[api]"
-# Usa apenas um CLI local (Claude Code, Codex, OpenCode, Antigravity)? Sem extra:
-# uv tool install poseidon-agent
 
 # 2. Teste o portão offline: sem config, sem rede, sem chave de API
 poseidon demo
 
-# 3. No seu projeto: visualize e depois grave a configuração local
+# 3a. Configuração mínima para CLI local (cria config.yaml + specs/; usa skills empacotadas)
 cd path/to/your-project
+poseidon config init --minimal --executor claude-code   # ou codex, opencode, antigravity, api
+poseidon doctor
+
+# 3b. Ou configuração completa local para OpenCode / `api` (cria config.yaml, opencode.json, .meta-skills/)
 poseidon provision plan
 poseidon provision apply --apply
-poseidon doctor
 ```
 
-`poseidon provision apply --apply` grava `config.yaml`, `opencode.json` e `.meta-skills/` no projeto atual. O `config.yaml` gerado usa o executor `api`, por isso o passo 1 instala o extra `api`. Para um onboarding mínimo e não interativo com CLI local (sem copiar `.meta-skills/` nem bloco `herdr` — o Poseidon usa automaticamente suas skills canônicas empacotadas como fallback), instale sem `[api]` e execute `poseidon config init --minimal --executor claude-code` (ou `codex`, `opencode`, `antigravity`, `api`), que cria `config.yaml` e `specs/`; você também pode rodar `poseidon config init` interativamente ou passar `--executor` em uma execução pontual. Visualize primeiro com `poseidon provision plan` ou omita `--apply` para uma simulação. O `poseidon doctor` verifica os pré-requisitos do executor configurado. Depois continue com o [Guia de início rápido](docs/pt/quickstart.md) e a [Instalação](docs/pt/installation.md).
+Omita `--apply` em `provision apply` para simular, execute `poseidon config init` sem `--minimal` para o assistente interativo ou sobrescreva o executor em uma execução com `--executor`. O `poseidon doctor` verifica os pré-requisitos do executor configurado. Continue com o [Guia de início rápido](docs/pt/quickstart.md) e a [Instalação](docs/pt/installation.md).
 
-**Credenciais:** Os executores locais (`claude-code`, `codex`, `opencode`, `antigravity`) usam o login ou a configuração de provedor que o CLI já tem, então o Poseidon não pede uma chave própria nesse caminho. `antigravity` chama `agy` (resolvido de `PATH`, `~/.gemini/bin/agy(.exe)` ou `POSEIDON_ANTIGRAVITY_BIN`) e usa sua assinatura Google AI Pro. O executor `api` chama provedores via LiteLLM, então precisa do extra opcional `api` e de uma chave de provedor no `.env` (por exemplo `NVIDIA_NIM_API_KEY`); passe `--model` para sobrescrever a rota configurada. Veja [Executores](docs/pt/executors.md).
-
-Sem Python? Há binários independentes para Windows, Linux e macOS nos [Releases](https://github.com/MrErov/poseidon-agent/releases/latest).
+**Credenciais:** Os executores locais (`claude-code`, `codex`, `opencode`, `antigravity`) reutilizam o login do próprio CLI — o Poseidon não pede chave própria (`antigravity` chama `agy` de `PATH`, `~/.gemini/bin/agy(.exe)` ou `POSEIDON_ANTIGRAVITY_BIN` com sua assinatura Google AI Pro). O executor `api` usa LiteLLM (extra `[api]`) e uma chave de provedor no `.env` (por exemplo `NVIDIA_NIM_API_KEY`); passe `--model` para sobrescrever a rota. Veja [Executores](docs/pt/executors.md).
 
 ## Onde ele se encaixa
 
 - **CLIs diretos de programação** são mais rápidos para edições pontuais. O Poseidon acrescenta fases fixas, artefatos salvos e um portão de auditoria rígido quando você precisa de uma trilha de revisão.
-- **Orquestradores de agentes e frameworks de LLM** servem para executar ou construir sistemas multiagente. O Poseidon é um CLI local em volta de agentes de programação existentes, não um runtime hospedado nem um SDK.
-- **Métodos SDD/TDD** oferecem um processo. O Poseidon inclui templates de fases e transforma vereditos e portões em checagens determinísticas, deixando 11 lacunas metodológicas documentadas no texto das skills e ao seu critério.
+- **Orquestradores de agentes e frameworks de LLM** servem para executar ou construir sistemas multiagente. O Poseidon é um CLI local de governança em volta de agentes de programação existentes, não um runtime hospedado nem um SDK.
+- **Métodos SDD/TDD** oferecem um processo. O Poseidon inclui templates de fases e impõe vereditos e portões de forma determinística, deixando [10 lacunas metodológicas abertas](docs/known-limitations.md) (de 11 documentadas) no texto das skills e ao seu critério.
 
 ## Funcionalidades
 
@@ -106,18 +107,19 @@ Antes de a Fase 2 enviar qualquer prompt a um modelo, a máquina de estados exig
 - **Vereditos em frontmatter e artefatos atômicos.** Specs e relatórios de auditoria, TDD, observação e drift são gravados em `specs/` de forma atômica. Os vereditos são lidos do frontmatter YAML, não do stdout. A Fase 0 não cria artefato em `specs/`.
 - **Controles opt-in de escopo e evidência TDD.** `scope_gate` (`off|observe|enforce`, padrão `off`) tira um snapshot do workspace ao redor de uma fase e pode bloquear mudanças fora do escopo; `evidence_mode` (`off|warn|enforce`, padrão `off`) pode executar um comando de teste declarado e gravar evidência TDD verificável. Ambos são opt-in e não alteram configurações existentes.
 - **Memória de prompt nova e pré-carregamento determinístico.** Cada execução monta uma nova lista de mensagens, e a auditoria cega é executada sem histórico de chat anterior. Quando `--context` é omitido, a Fase 1b pré-carrega `audit_round` e os docs de contexto referenciados, e a Fase 4 pré-carrega `drift_round`, o relatório de auditoria e um inventário limitado de `write_scope`. Isso é isolamento de contexto, não um sandbox do sistema operacional.
-- **Seis backends de executor com pré-requisitos diferentes.** `claude-code` usa o CLI local `claude`; `codex` usa `codex`; `opencode` usa `opencode`; `antigravity` usa `agy` com `stream-json`, `--disable-slash-commands` e sua assinatura Google AI Pro; `api` chama o LiteLLM e precisa do extra opcional `api` mais credenciais de provedor; `herdr` executa agentes em terminais persistentes do Herdr e exige `hc`. Timeouts de CLI locais são configuráveis via `cli_timeout_seconds` / `timeout_seconds` por role, e artefatos válidos recém-gravados são adotados fail-closed após timeout (`artifact_adopted_after_timeout`). Veja [Executores](docs/pt/executors.md).
-- **Observabilidade e políticas opt-in.** Logs JSONL, traces CLI brutos sanitizados (`POSEIDON_TRACE=1`), traces/métricas OTLP e alertas de terminal são opcionais. As políticas usam `policy_mode: observe` por padrão (só aviso); `policy_mode: enforce` pode bloquear regras deny correspondentes. A exportação é best-effort e nunca altera o resultado da fase.
-- **O mesmo motor no terminal.** `poseidon tui` abre a interface Textual, e um espelho de workspace opcional pode exportar artefatos para ICM ou Obsidian.
+- **Seis backends de executor e recuperação em timeouts.** Suporta `claude-code` (`claude`), `codex`, `opencode`, `antigravity` (`agy` com `stream-json` e `--disable-slash-commands`), `api` (LiteLLM) e `herdr` (`hc`). Timeouts de CLI locais são configuráveis via `cli_timeout_seconds` / `timeout_seconds` por role, e artefatos válidos recém-gravados são adotados fail-closed após timeout (`artifact_adopted_after_timeout`). Veja [Executores](docs/pt/executors.md).
+- **Observabilidade e políticas opt-in.** Logs JSONL, traces CLI sanitizados (`POSEIDON_TRACE=1`), traces/métricas OTLP e alertas de terminal são opcionais. As políticas usam `policy_mode: observe` por padrão (aviso); `policy_mode: enforce` bloqueia regras deny correspondentes. A exportação é best-effort e nunca altera o resultado da fase.
+- **Harnesses externos, MCP somente leitura e portão de CI *(em `main`, pós-`v4.8.0`)*.** Contratos JSON schema v1 (`poseidon status --json`, `poseidon audit --json`, `poseidon run --json`), portões humanos offline (`poseidon approve`, `poseidon observe`), skill driver empacotada (`poseidon skill print`), servidor MCP stdio somente leitura sem novas dependências (`poseidon mcp serve`, sem expor `approve`/`observe`) e portão offline para PRs/CI (`poseidon ci check --json`). Veja o [Contrato de harness](docs/harness-contract.md) (em inglês).
+- **O mesmo motor no terminal.** `poseidon tui` abre a interface Textual, e um espelho de workspace opcional exporta artefatos para ICM ou Obsidian.
 
 Para aprofundar, veja o [guia de arquitetura](docs/pt/architecture.md), o [guia de observabilidade](docs/pt/observability.md) e o [guia do espelho de workspace](docs/pt/workspace.md).
 
 ## Limites e segurança
 
-**Limites metodológicos conhecidos.** As skills incluídas de TDD, fatia vertical e drift têm [11 lacunas documentadas](docs/known-limitations.md) (em inglês) que o motor não impõe:
+**Limites metodológicos conhecidos.** As skills incluídas de TDD, fatia vertical e drift registram [11 lacunas documentadas](docs/known-limitations.md) (em inglês; 10 abertas, lacuna #6 resolvida em `main`) que o motor deixa às convenções do repositório ou ao Navigator:
 
 - **TDD:** o framework de testes não é prescrito, não há limite numérico de cobertura e testes entre contextos pertencem à Fase 3.
-- **Fatia vertical:** ferramentas de teste de UI e convenções de migração de banco seguem o repositório; a lista de observação é texto de chat em vez de um template salvo.
+- **Fatia vertical:** ferramentas de teste de UI e convenções de migração de banco seguem o repositório (relatórios de observação agora podem ser persistidos offline via `poseidon observe` e `templates/observation-report.template.md` em `main`).
 - **Drift:** encontra arquivos injustificados mas não funções não usadas; não tem limite de complexidade, auditoria de dependências nem retirada automática de overrides; é executado por spec sem reauditoria entre contextos.
 
 **Segurança e suporte.** Software Alpha: correções de segurança cobrem `4.8.x`, e apenas a última release marcada as recebe. Relate vulnerabilidades em particular pelos [GitHub security advisories](https://github.com/MrErov/poseidon-agent/security/advisories/new); não abra uma issue pública. A política prevê um retorno em até 72 horas. O isolamento de memória **não** é um sandbox: um CLI local ainda pode gravar arquivos, então execute fases sobre código que você já commitou e mantenha o `.env` fora do Git. Política completa: [SECURITY.md](SECURITY.md).
@@ -128,6 +130,7 @@ Para aprofundar, veja o [guia de arquitetura](docs/pt/architecture.md), o [guia 
 - [Início rápido](docs/pt/quickstart.md) — primeira execução, demo, verificações de portões, credenciais
 - [Instalação](docs/pt/installation.md) — requisitos, instalação do fonte, binários independentes
 - [Uso](docs/pt/usage.md) — comandos CLI, assistente, TUI, retomada
+- [Contrato de harness](docs/harness-contract.md) (em inglês) — envelopes JSON v1, skill driver, servidor MCP stdio, portão CI
 - [Executores](docs/pt/executors.md) — seis backends, Herdr, solução de problemas
 - [Observabilidade](docs/pt/observability.md) — logs JSONL, OTLP, políticas, alertas
 - [Espelho de workspace](docs/pt/workspace.md) — exportação opcional para ICM / Obsidian
