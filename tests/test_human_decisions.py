@@ -582,14 +582,17 @@ def test_t3_validation_confinement_gates_symlinks_and_rollback(
     )
 
     real_lstat = os.lstat
-    specs_dir_resolved = (tmp_path / "specs").resolve()
+    specs_dir_norms = {
+        os.path.normcase(os.path.abspath(str(tmp_path / "specs"))),
+        os.path.normcase(os.path.abspath(str((tmp_path / "specs").resolve()))),
+    }
     obs_target_resolved = (tmp_path / "specs" / "US-950-err-obs.observation.md").resolve()
 
     class _FakeSymlinkStat:
         st_mode = stat.S_IFLNK | 0o777
 
     def _lstat_symlink_dir(path, *args, **kwargs):
-        if Path(path).resolve() == specs_dir_resolved:
+        if os.path.normcase(os.path.abspath(str(path))) in specs_dir_norms:
             return _FakeSymlinkStat()
         return real_lstat(path, *args, **kwargs)
 

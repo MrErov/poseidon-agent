@@ -2859,7 +2859,9 @@ def observe_command(
         text_flag="--notes",
         json_output=json_output,
     )
-    if verdict.strip().lower() not in OBSERVE_VERDICTS:
+    if any(ch in verdict for ch in ("\r", "\n", "\x00")) or (
+        verdict.strip().lower() not in OBSERVE_VERDICTS
+    ):
         _emit_decision_error(
             command="observe",
             error="invalid-arguments",

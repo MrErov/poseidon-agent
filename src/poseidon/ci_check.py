@@ -95,18 +95,10 @@ def _evaluate_entry(
 ) -> dict[str, Any]:
     rel_posix = entry.relative_to(root).as_posix()
     try:
-        mode = os.lstat(entry).st_mode
+        mode: int | None = os.lstat(entry).st_mode
     except OSError:
-        return {
-            "path": rel_posix,
-            "ok": False,
-            "status": "unknown",
-            "audit_evidence": "missing",
-            "drift": "unknown",
-            "checks": "skipped",
-            "violations": ["symlinked-spec"],
-        }
-    if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+        mode = None
+    if mode is None or stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
         return {
             "path": rel_posix,
             "ok": False,

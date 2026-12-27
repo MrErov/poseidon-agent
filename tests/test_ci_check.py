@@ -422,8 +422,20 @@ def test_t3_ci_check_exit_2_errors_in_json_and_human_modes(
     assert p_invalid["error"] == "spec-invalid"
     assert p_invalid["detail"] == "spec file must end with .spec.md"
 
-    _patch_symlink_lstat(monkeypatch, valid_spec)
-    p_sym_spec, c_sym_spec = evaluate_ci_check(ws_arg, spec="specs/US-030.spec.md")
+    valid_spec_norms = {
+        os.path.normcase(os.path.abspath(str(valid_spec))),
+        os.path.normcase(os.path.abspath(str(valid_spec.resolve()))),
+    }
+    real_is_symlink = Path.is_symlink
+
+    def _fake_is_symlink(self: Path) -> bool:
+        if os.path.normcase(os.path.abspath(str(self))) in valid_spec_norms:
+            return True
+        return real_is_symlink(self)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "is_symlink", _fake_is_symlink)
+        p_sym_spec, c_sym_spec = evaluate_ci_check(ws_arg, spec="specs/US-030.spec.md")
     assert c_sym_spec == CI_EXIT_ERROR == 2
     assert p_sym_spec["error"] == "spec-not-found"
     assert p_sym_spec["detail"] == build_status_error_payload("spec-not-found")["detail"]

@@ -161,10 +161,15 @@ def test_fix4_confined_symlinks_rejected_in_drift_audit_and_context_preflight(
     original_lstat = os.lstat
 
     def _lstat_symlink(target: Path):
-        def _fake(path):
-            if Path(path).resolve() == target.resolve() or Path(path) == target:
+        target_norms = {
+            os.path.normcase(os.path.abspath(str(target))),
+            os.path.normcase(os.path.abspath(str(target.resolve()))),
+        }
+
+        def _fake(path, *args, **kwargs):
+            if os.path.normcase(os.path.abspath(str(path))) in target_norms:
                 return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777)
-            return original_lstat(path)
+            return original_lstat(path, *args, **kwargs)
 
         return _fake
 

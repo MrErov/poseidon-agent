@@ -161,7 +161,7 @@ def _discover_confined_specs(root: Path) -> list[Path]:
 
     found: list[Path] = []
     try:
-        entries = sorted(specs_dir.iterdir(), key=lambda p: p.name)
+        entries = sorted(specs_dir.iterdir(), key=lambda p: p.name.lower())
     except OSError:
         return []
     for entry in entries:

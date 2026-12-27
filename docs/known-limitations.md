@@ -25,7 +25,7 @@
 |---|-----|------------|
 | 4 | **UI test tool selection.** The skill does not prescribe Playwright/Cypress/RTL. It follows repo convention. | Declare the tool in the spec's Section 7 or in the phase invocation. |
 | 5 | **DB migration convention.** The skill does not prescribe Alembic/Prisma/raw SQL. It follows repo convention. | If the repo has no precedent, ask the Navigator before choosing. |
-| 6 | **Observation checklist persistence.** The checklist is emitted as chat text. There is no `templates/observation-report.template.md` yet. | The Navigator's `approved`/`failed`/`cannot observe` reply IS the record; it appears in the chat log. |
+| 6 | **Observation checklist persistence (resolved in US-050).** `templates/observation-report.template.md` and `poseidon observe` now persist `specs/<spec>.observation.md` atomically offline. | Use `poseidon observe --spec <path> --verdict approved\|failed\|blocked --observed-by <name> --json`. |
 
 ## [Skill 05 — Drift Control](../.meta-skills/05-drift-control.md)
 
