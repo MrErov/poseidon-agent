@@ -1,3 +1,5 @@
+<a id="top"></a>
+
 <div align="center">
 
 <img src="docs/assets/logo.png" width="180" alt="Poseidon Agent — Poseidon segurando uma lanterna dourada e um tridente sobre o mar escuro" />
@@ -72,7 +74,7 @@ $ poseidon demo
 0 lines of code written
 ```
 
-<div align="center"><img src="docs/assets/logo.png" width="28" alt="" /></div>
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
 
 ## Quando NÃO usar o Poseidon
 
@@ -81,7 +83,7 @@ $ poseidon demo
 - **Equipes sem revisão humana da spec:** o Poseidon assume um Navigator que revisa achados e aprova a spec antes da implementação.
 - **Necessidade de sandbox de sistema operacional:** o Poseidon isola contexto e verifica o escopo de escrita pós-execução; não é um container nem um sandbox de SO.
 
-<div align="center"><img src="docs/assets/logo.png" width="28" alt="" /></div>
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
 
 ## Início rápido
 
@@ -110,7 +112,7 @@ Omita `--apply` em `provision apply` para simular, execute `poseidon config init
 
 **Credenciais:** Os executores locais (`claude-code`, `codex`, `opencode`, `antigravity`) reutilizam o login do próprio CLI — o Poseidon não pede chave própria (`antigravity` chama `agy` de `PATH`, `~/.gemini/bin/agy(.exe)` ou `POSEIDON_ANTIGRAVITY_BIN` com sua assinatura Google AI Pro). O executor `api` usa LiteLLM (extra `[api]`) e uma chave de provedor no `.env` (por exemplo `NVIDIA_NIM_API_KEY`); passe `--model` para sobrescrever a rota. Veja [Executores](docs/pt/executors.md).
 
-<div align="center"><img src="docs/assets/logo.png" width="28" alt="" /></div>
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
 
 ## Onde ele se encaixa
 
@@ -120,7 +122,7 @@ Omita `--apply` em `provision apply` para simular, execute `poseidon config init
 | **Orquestradores de agentes e frameworks LLM** | Construir ou hospedar runtimes multiagente | Um CLI local de governança em volta de agentes existentes — não um runtime hospedado nem um SDK |
 | **Métodos SDD / TDD** | Definir um fluxo de equipe no papel | Templates de fases + parsing determinístico de vereditos no frontmatter e portões, deixando [10 lacunas metodológicas abertas](docs/known-limitations.md) (de 11 documentadas) nas skills e ao seu critério |
 
-<div align="center"><img src="docs/assets/logo.png" width="28" alt="" /></div>
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
 
 ## Funcionalidades
 
@@ -157,7 +159,7 @@ Apenas o frontmatter YAML define um veredito; texto livre dizendo `"approved"` �
 
 Para aprofundar, veja o [guia de arquitetura](docs/pt/architecture.md), o [guia de observabilidade](docs/pt/observability.md) e o [guia do espelho de workspace](docs/pt/workspace.md).
 
-<div align="center"><img src="docs/assets/logo.png" width="28" alt="" /></div>
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
 
 ## Limites e segurança
 
@@ -169,7 +171,7 @@ Para aprofundar, veja o [guia de arquitetura](docs/pt/architecture.md), o [guia 
 
 **Segurança e suporte.** Software Alpha: correções de segurança cobrem `4.8.x`, e apenas a última release marcada as recebe. Relate vulnerabilidades em particular pelos [GitHub security advisories](https://github.com/MrErov/poseidon-agent/security/advisories/new); não abra uma issue pública. A política prevê um retorno em até 72 horas. O isolamento de memória **não** é um sandbox: um CLI local ainda pode gravar arquivos, então execute fases sobre código que você já commitou e mantenha o `.env` fora do Git. Política completa: [SECURITY.md](SECURITY.md).
 
-<div align="center"><img src="docs/assets/logo.png" width="28" alt="" /></div>
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
 
 ## Documentação
 
@@ -187,6 +189,28 @@ Para aprofundar, veja o [guia de arquitetura](docs/pt/architecture.md), o [guia 
 | [Protocolo Keel Nav](https://github.com/MrErov/keel-nav) | Metodologia por trás dos templates |
 | [Changelog](CHANGELOG.md) | Histórico de lançamentos |
 
+<div align="right"><sub><a href="#top">Voltar ao topo ↑</a></sub></div>
+
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
+
+## Governado com Poseidon
+
+Usa o Poseidon Agent no seu repositório? Adicione o badge ao seu README para mostrar que suas specs passam por auditoria cega e controle de drift:
+
+<div align="center">
+
+<a href="https://github.com/MrErov/poseidon-agent">
+  <img src="https://img.shields.io/badge/governed%20with-Poseidon%20Agent-E0B354?style=for-the-badge&labelColor=061321" alt="Governado com Poseidon Agent" />
+</a>
+
+</div>
+
+```markdown
+[![Governed with Poseidon](https://img.shields.io/badge/governed%20with-Poseidon%20Agent-E0B354?style=for-the-badge&labelColor=061321)](https://github.com/MrErov/poseidon-agent)
+```
+
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
+
 ## Contribuição
 
 As contribuições seguem o protocolo que a ferramenta impõe: specs antes do código, um teste que falha primeiro e um lint limpo. A configuração, as checagens e as regras estão em [CONTRIBUTING.md](CONTRIBUTING.md). Use [Issues](https://github.com/MrErov/poseidon-agent/issues) para bugs e solicitações de recursos, e siga [SECURITY.md](SECURITY.md) para vulnerabilidades em vez de abrir uma issue pública.
@@ -194,3 +218,17 @@ As contribuições seguem o protocolo que a ferramenta impõe: specs antes do c�
 ## Licença
 
 MIT. Veja [LICENSE](LICENSE).
+
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
+
+<div align="center">
+
+<img src="docs/assets/logo.png" width="64" alt="Poseidon Agent" />
+
+<h3>Poseidon Agent é construído e certificado com Poseidon Agent</h3>
+
+<p>Explore <a href="specs/"><code>specs/</code></a> para ver 54 specs reais certificadas com auditorias cegas Goldfish, registros de observação e relatórios de drift commitados neste repositório.</p>
+
+<sub>Se o Poseidon evitou que você fizesse merge de uma spec sem auditoria, uma ⭐ ajuda outros desenvolvedores a encontrá-lo.</sub>
+
+</div>

@@ -1,3 +1,5 @@
+<a id="top"></a>
+
 <div align="center">
 
 <img src="docs/assets/logo.png" width="180" alt="Poseidon Agent — Poseidon holding a golden lantern and trident over dark seas" />
@@ -72,7 +74,7 @@ $ poseidon demo
 0 lines of code written
 ```
 
-<div align="center"><img src="docs/assets/logo.png" width="28" alt="" /></div>
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
 
 ## When NOT to use Poseidon
 
@@ -81,7 +83,7 @@ $ poseidon demo
 - **Teams without human spec review:** Poseidon assumes a Navigator reviews findings and approves specs before implementation.
 - **OS-level execution sandboxing:** Poseidon isolates prompt context and checks write scope post-hoc; it is not a container or OS sandbox.
 
-<div align="center"><img src="docs/assets/logo.png" width="28" alt="" /></div>
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
 
 ## Quickstart
 
@@ -110,7 +112,7 @@ Omit `--apply` on `provision apply` for a dry run, run `poseidon config init` wi
 
 **Credentials:** Local executors (`claude-code`, `codex`, `opencode`, `antigravity`) reuse the CLI's own login — Poseidon asks for no separate key (`antigravity` invokes `agy` from `PATH`, `~/.gemini/bin/agy(.exe)`, or `POSEIDON_ANTIGRAVITY_BIN` with your Google AI Pro subscription). The `api` executor uses LiteLLM (`[api]` extra) plus a provider key in `.env` (for example `NVIDIA_NIM_API_KEY`); pass `--model` to override routing. See [Executors](docs/executors.md).
 
-<div align="center"><img src="docs/assets/logo.png" width="28" alt="" /></div>
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
 
 ## Where it fits
 
@@ -120,7 +122,7 @@ Omit `--apply` on `provision apply` for a dry run, run `poseidon config init` wi
 | **Agent orchestrators & LLM frameworks** | Building or hosting multi-agent runtimes | A local governance CLI wrapped around existing coding agents — not a hosted runtime or SDK |
 | **SDD / TDD methodologies** | Defining a team workflow on paper | Bundled phase templates plus deterministic frontmatter verdict parsing and gate checks, leaving [10 open methodology gaps](docs/known-limitations.md) (out of 11 documented) to the skill text and your judgment |
 
-<div align="center"><img src="docs/assets/logo.png" width="28" alt="" /></div>
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
 
 ## Features
 
@@ -157,7 +159,7 @@ Only YAML frontmatter sets a verdict; free-form text saying `"approved"` is igno
 
 For a deeper tour, see the [architecture guide](docs/architecture.md), [observability guide](docs/observability.md), and [workspace mirror guide](docs/workspace.md).
 
-<div align="center"><img src="docs/assets/logo.png" width="28" alt="" /></div>
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
 
 ## Limits and safety
 
@@ -169,7 +171,7 @@ For a deeper tour, see the [architecture guide](docs/architecture.md), [observab
 
 **Security and support.** Alpha software: security fixes cover `4.8.x`, and only the latest tagged release receives them. Report vulnerabilities privately through [GitHub security advisories](https://github.com/MrErov/poseidon-agent/security/advisories/new); do not open a public issue. The policy targets an acknowledgement within 72 hours. Memory isolation is **not** a sandbox: a local CLI can still write files, so run phases over code you have already committed and keep `.env` out of git. Full policy: [SECURITY.md](SECURITY.md).
 
-<div align="center"><img src="docs/assets/logo.png" width="28" alt="" /></div>
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
 
 ## Documentation
 
@@ -187,6 +189,28 @@ For a deeper tour, see the [architecture guide](docs/architecture.md), [observab
 | [Keel Nav protocol](https://github.com/MrErov/keel-nav) | Methodology behind the templates |
 | [Changelog](CHANGELOG.md) | Release history |
 
+<div align="right"><sub><a href="#top">Back to top ↑</a></sub></div>
+
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
+
+## Governed with Poseidon
+
+Using Poseidon Agent in your repository? Add the badge to your README so others can see your specs pass blind audit and drift control:
+
+<div align="center">
+
+<a href="https://github.com/MrErov/poseidon-agent">
+  <img src="https://img.shields.io/badge/governed%20with-Poseidon%20Agent-E0B354?style=for-the-badge&labelColor=061321" alt="Governed with Poseidon Agent" />
+</a>
+
+</div>
+
+```markdown
+[![Governed with Poseidon](https://img.shields.io/badge/governed%20with-Poseidon%20Agent-E0B354?style=for-the-badge&labelColor=061321)](https://github.com/MrErov/poseidon-agent)
+```
+
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
+
 ## Contributing
 
 Contributions follow the protocol the tool enforces: specs before code, a failing test first, and a clean lint run. Setup, checks, and contribution rules are in [CONTRIBUTING.md](CONTRIBUTING.md). Use [Issues](https://github.com/MrErov/poseidon-agent/issues) for bugs and feature requests, and follow [SECURITY.md](SECURITY.md) for vulnerabilities instead of opening a public issue.
@@ -194,3 +218,17 @@ Contributions follow the protocol the tool enforces: specs before code, a failin
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+<div align="center"><img src="docs/assets/trident-divider.svg" width="320" alt="" /></div>
+
+<div align="center">
+
+<img src="docs/assets/logo.png" width="64" alt="Poseidon Agent" />
+
+<h3>Poseidon Agent is built and certified with Poseidon Agent</h3>
+
+<p>Browse <a href="specs/"><code>specs/</code></a> to inspect 54 real certified specs with blind Goldfish audits, observation records, and drift reports committed in this repository.</p>
+
+<sub>If Poseidon saved you from shipping an unaudited spec, a ⭐ helps other developers find it.</sub>
+
+</div>

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 28" width="420" height="28" role="img" aria-hidden="true">
+  <defs>
+    <linearGradient id="shaft-fade" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#E0B354" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#D4A13E" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#F2CE74" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="trail-fade" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F2CE74" stop-opacity="0.9"/>
+      <stop offset="55%" stop-color="#D4A13E" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#E0B354" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="gold-blade" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#C8922E"/>
+      <stop offset="50%" stop-color="#F3D17A"/>
+      <stop offset="100%" stop-color="#D9A43B"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Left fading spear shaft -->
+  <line x1="12" y1="14" x2="194" y2="14" stroke="url(#shaft-fade)" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Spear collar rings -->
+  <rect x="190" y="10.5" width="3" height="7" rx="1.2" fill="#C8922E"/>
+  <rect x="195" y="9.5" width="3.5" height="9" rx="1.4" fill="url(#gold-blade)"/>
+
+  <!-- Trident outer prongs (upper and lower) -->
+  <path d="M 198.5 12 C 204 7, 214 5.5, 229 5.5 L 225 8.5 C 214 8.8, 206 10, 201 13 Z" fill="url(#gold-blade)"/>
+  <path d="M 198.5 16 C 204 21, 214 22.5, 229 22.5 L 225 19.5 C 214 19.2, 206 18, 201 15 Z" fill="url(#gold-blade)"/>
+
+  <!-- Center spearhead -->
+  <polygon points="198.5,12.2 228,11.6 244,14 228,16.4 198.5,15.8" fill="url(#gold-blade)"/>
+  <line x1="201" y1="14" x2="239" y2="14" stroke="#FFF1C2" stroke-width="0.9" stroke-opacity="0.85"/>
+
+  <!-- Right subtle trailing gleam -->
+  <line x1="252" y1="14" x2="408" y2="14" stroke="url(#trail-fade)" stroke-width="1.5" stroke-linecap="round"/>
+</svg>
