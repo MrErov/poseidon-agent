@@ -11,7 +11,13 @@ datas = (
 )
 skill_files = sorted((Path(SPECPATH) / ".meta-skills").glob("*.md"))
 skill_datas = [(str(path), "poseidon/.meta-skills") for path in skill_files]
-datas = datas + skill_datas
+driver_skill_datas = [
+    (
+        str(Path(SPECPATH) / "skills" / "poseidon-harness-driver" / "SKILL.md"),
+        "poseidon/skills/poseidon-harness-driver",
+    )
+]
+datas = datas + skill_datas + driver_skill_datas
 hiddenimports = (
     collect_submodules("litellm")
     + collect_submodules("textual")

@@ -73,6 +73,9 @@ poseidon observe --spec specs/US-001.spec.md --verdict approved --observed-by "N
 # Verify declarative sidecar checks (.checks.yaml) against evidence manifests
 poseidon checks verify specs/US-001.spec.md --json
 
+# Print the bundled harness driver skill to stdout (read-only)
+poseidon skill print
+
 # Resume a Herdr terminal after a crash (Phase 1b cannot be resumed)
 poseidon run --phase 2 --executor herdr --resume t19
 ```

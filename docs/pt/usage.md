@@ -73,6 +73,9 @@ poseidon observe --spec specs/US-001.spec.md --verdict approved --observed-by "N
 # Verificar sidecar declarativo (.checks.yaml) contra manifestos de evidência
 poseidon checks verify specs/US-001.spec.md --json
 
+# Imprimir em stdout a skill driver empacotada para harnesses externos (somente leitura)
+poseidon skill print
+
 # Retome um terminal Herdr após um crash (Fase 1b não pode ser retomada)
 poseidon run --phase 2 --executor herdr --resume t19
 ```

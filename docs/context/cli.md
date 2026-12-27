@@ -8,7 +8,7 @@ Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry syn
 - Resolve settings via `ConfigManager` (`CLI > role > phase_roles > default_role > defaults`) and wire `PhaseRunner` (`timeout_seconds`, Herdr)
 - Forward governance flags in normal and API `--resume` paths: `--force`, `--approved-by`, `--override-reason`, `--scope-gate` (`off|observe|enforce`), `--test-command`, `--allow-unverified-tdd`
 - Expose read-only offline surfaces: `status` (spec status, audit counts, drift verdicts, `audit=ok|missing|invalid`, observability flags), `doctor` (binaries, deps, OTLP syntax, `--strict`, `--security`), `checks verify` (US-036: `tdd_evidence_path` in `_ALLOWED_FIELDS`, path confinement), `models check`, `lens replay|live`, `provision plan`
-- Expose dry-run-by-default mutating surfaces requiring `--apply`: `clean`, `snapshot restore`, and `provision apply` (atomic per-file writes with repo-local backups)
+- Expose dry-run mutating commands requiring `--apply`: `clean`, `snapshot restore`, `provision apply` (atomic writes + local backups)
 
 ## Public interface
 - `poseidon` — Typer entry point (`src/poseidon/main.py:app`)
@@ -26,6 +26,7 @@ Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry syn
 - `poseidon snapshot create|list|diff|restore ID PATH... [--apply]` — Local content-addressed snapshots and selective rollback
 - `poseidon lens replay RUN_ID` / `poseidon lens live [--run ID] [--from-start] [--count N]` — Read-only journal/manifest/checks replay (historical evidence aware) and tail
 - `poseidon provision plan|apply [--json] [--apply]` — Repo-local OpenCode config and canonical `.meta-skills/` onboarding (bundled in PyInstaller under `_MEIPASS/poseidon/.meta-skills`)
+- `poseidon skill print` — Read-only stdout printer for bundled `skills/poseidon-harness-driver/SKILL.md` (US-051)
 
 ## Dependencies
 - Internal: `orchestrator` (`PhaseRunner`), `config` (`ConfigManager`), `execution` (`LocalCLIDelegator`, `HerdrDelegator`), `shared_kernel` (`types`, `utils`, `exceptions`, `console`, `checks`, `evidence`)
@@ -44,7 +45,7 @@ Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry syn
 ## Gotchas / Observed tech debt
 - `src/poseidon/main.py` mixes Typer handlers and interactive wizard helpers in one large file; `--resume` supports only `herdr` and `api`
 - Read-only/contract modules (`status.py`, `run_output.py`, `human_decisions.py`, `doctor.py`, `snapshots.py`, `model_catalog.py`, `lens.py`, `provision.py`) never import `poseidon.core`, `litellm`, or OpenTelemetry, never follow symlinks, and never disclose secrets/URLs
-- `lens replay` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)`; `build.spec` mirrors `provision.SKILL_FILES`; external driver skill: `skills/poseidon-harness-driver/SKILL.md` (US-049)
+- `lens replay` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)`; `build.spec` mirrors `provision.SKILL_FILES` plus `driver_skill_datas`; external driver skill: `skills/poseidon-harness-driver/SKILL.md` (US-049, US-051)
 
 ## Last updated
-2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046..049) · 2026-12-26 (US-050)
+2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046..049) · 2026-12-26 (US-050..051)

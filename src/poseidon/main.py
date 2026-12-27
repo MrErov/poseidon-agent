@@ -84,6 +84,7 @@ from poseidon.provision import (
     apply_plan,
     build_plan,
     preview_apply,
+    read_bundled_driver_skill,
     render_apply,
     render_apply_json,
     render_plan,
@@ -203,6 +204,25 @@ provision_app = typer.Typer(
     add_completion=False,
 )
 app.add_typer(provision_app, name="provision")
+
+# Skill command group
+skill_app = typer.Typer(
+    help="Inspect bundled harness skills.",
+    add_completion=False,
+)
+app.add_typer(skill_app, name="skill")
+
+
+@skill_app.command("print")
+def skill_print_command() -> None:
+    """Print the bundled Poseidon harness driver skill to stdout."""
+    _configure_utf8_output()
+    try:
+        text = read_bundled_driver_skill()
+    except ProvisionError:
+        sys.stderr.write("Error: skill print: bundled driver skill unavailable\n")
+        raise typer.Exit(code=1) from None
+    typer.echo(text, nl=False)
 
 
 @provision_app.command("plan")

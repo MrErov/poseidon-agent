@@ -35,9 +35,15 @@ _CONFIG_FILE = "config.yaml"
 _OPENCODE_JSON = "opencode.json"
 _OPENCODE_JSONC = "opencode.jsonc"
 _SKILLS_DIR = ".meta-skills"
+DRIVER_SKILL_RELPATH: tuple[str, str, str] = (
+    "skills",
+    "poseidon-harness-driver",
+    "SKILL.md",
+)
 
 __all__ = [
     "CLIENT",
+    "DRIVER_SKILL_RELPATH",
     "ProvisionApplyItem",
     "ProvisionApplyResult",
     "ProvisionError",
@@ -50,10 +56,12 @@ __all__ = [
     "build_plan",
     "plan_to_dict",
     "preview_apply",
+    "read_bundled_driver_skill",
     "render_apply",
     "render_apply_json",
     "render_plan",
     "render_plan_json",
+    "resolve_bundled_driver_skill",
     "resolve_bundled_skill",
     "resolve_effective_skill",
 ]
@@ -214,6 +222,49 @@ def _read_canonical_skill(name: str) -> bytes:
         except OSError:
             pass
     raise ProvisionError("canonical skills unavailable")
+
+
+def resolve_bundled_driver_skill() -> Path | None:
+    """Resolve the bundled harness driver skill without following symlinks."""
+    resolved_file = Path(__file__).resolve()
+    parents = resolved_file.parents
+    bases = (parents[0], parents[2]) if len(parents) > 2 else (parents[0],)
+    skills_part, driver_part, file_part = DRIVER_SKILL_RELPATH
+    for base in bases:
+        skills_dir = base / skills_part
+        try:
+            mode = os.lstat(skills_dir).st_mode
+        except OSError:
+            continue
+        if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+            continue
+        driver_dir = skills_dir / driver_part
+        try:
+            mode = os.lstat(driver_dir).st_mode
+        except OSError:
+            continue
+        if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+            continue
+        skill_file = driver_dir / file_part
+        try:
+            mode = os.lstat(skill_file).st_mode
+        except OSError:
+            continue
+        if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+            continue
+        return skill_file
+    return None
+
+
+def read_bundled_driver_skill() -> str:
+    """Read the bundled harness driver skill as UTF-8 text."""
+    path = resolve_bundled_driver_skill()
+    if path is None:
+        raise ProvisionError("bundled driver skill unavailable")
+    try:
+        return _read_bytes(path).decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise ProvisionError("bundled driver skill unavailable") from None
 
 
 def _exists_no_follow(path: Path) -> bool:

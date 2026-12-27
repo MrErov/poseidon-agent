@@ -72,6 +72,7 @@ packages = ["src/poseidon"]
 
 [tool.hatch.build.targets.wheel.force-include]
 ".meta-skills" = "poseidon/.meta-skills"
+"skills/poseidon-harness-driver/SKILL.md" = "poseidon/skills/poseidon-harness-driver/SKILL.md"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

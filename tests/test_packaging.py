@@ -1,8 +1,10 @@
 """US-027: canonical skills bundled in standalone binaries (TDD seed)."""
 
 import ast
+import subprocess
 import sys
 import types
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -76,7 +78,42 @@ def test_t1_build_spec_bundles_exactly_the_canonical_skills(
         assert "docs" not in path.parts
 
     assert names == list(provision.SKILL_FILES)
-    assert namespace["datas"] == skill_datas
+
+    driver_skill_datas = namespace["driver_skill_datas"]
+    assert driver_skill_datas == [
+        (
+            str(ROOT / "skills" / "poseidon-harness-driver" / "SKILL.md"),
+            "poseidon/skills/poseidon-harness-driver",
+        )
+    ]
+    assert namespace["datas"] == skill_datas + driver_skill_datas
+
+
+def test_us051_t1_wheel_and_pyproject_bundle_driver_skill(tmp_path: Path) -> None:
+    data = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
+    force = data["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    assert force[".meta-skills"] == "poseidon/.meta-skills"
+    assert (
+        force["skills/poseidon-harness-driver/SKILL.md"]
+        == "poseidon/skills/poseidon-harness-driver/SKILL.md"
+    )
+
+    dist = tmp_path / "dist"
+    result = subprocess.run(
+        ["uv", "build", "--wheel", "--offline", "--out-dir", str(dist)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert result.returncode == 0, result.stderr
+    wheels = list(dist.glob("*.whl"))
+    assert len(wheels) == 1
+    expected_bytes = (ROOT / "skills" / "poseidon-harness-driver" / "SKILL.md").read_bytes()
+    with zipfile.ZipFile(wheels[0]) as archive:
+        member = "poseidon/skills/poseidon-harness-driver/SKILL.md"
+        assert member in archive.namelist()
+        assert archive.read(member) == expected_bytes
 
 
 def test_t1_wheel_force_include_is_unchanged() -> None:

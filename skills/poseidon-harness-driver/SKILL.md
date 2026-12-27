@@ -25,7 +25,7 @@ consumes_commands:
 
 Drive Poseidon Agent strictly through its certified `schema_version: 1` JSON CLI contracts. Never scrape Rich terminal output, never bypass `SpecStateMachine`, never leak secrets or raw traces, and never self-approve human checkpoints.
 
-> **Distribution:** This skill lives in `skills/poseidon-harness-driver/SKILL.md` in the repository (external harness consumption; not packaged in wheel or PyInstaller builds, preserving `.meta-skills/00..05` 6-file parity).
+> **Distribution:** Bundled in wheels and PyInstaller binaries (`skills/poseidon-harness-driver/SKILL.md`); inspect or redirect it read-only via `poseidon skill print` (preserving `.meta-skills/00..05` 6-file parity).
 
 ## 1. Consumed Commands & Flag Rules
 
