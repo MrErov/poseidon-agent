@@ -150,6 +150,7 @@ def test_fix4_confined_symlinks_rejected_in_drift_audit_and_context_preflight(
     spec_content = make_spec(
         us_id="US-040",
         spec_version="0.1.0",
+        created_at=TODAY.isoformat(),
         status="certified",
         goldfish_audit="specs/US-040.audit.1.md",
         drift_report="specs/US-040.drift.1.md",
