@@ -60,6 +60,9 @@ poseidon mcp list
 # Copy an MCP server from one agent to another (safe merge, nothing deleted)
 poseidon mcp sync graphify --from opencode --to claude
 
+# Run the read-only MCP stdio server for external MCP clients
+poseidon mcp serve --workspace .
+
 # Resume a failed phase instead of paying for it again (API executor)
 poseidon run --phase 1a --spec specs/US-001.md --resume
 

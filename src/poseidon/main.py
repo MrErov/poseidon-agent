@@ -72,6 +72,7 @@ from poseidon.mcp_manager import (
     list_all_mcps,
     sync_mcp,
 )
+from poseidon.mcp_server import serve_stdio
 from poseidon.model_catalog import (
     CatalogUnavailable,
     collect_references,
@@ -350,6 +351,35 @@ def mcp_sync(
             f"[bold red]Error:[/bold red] MCP '[bold]{mcp_name}[/bold]' not found in {from_agent}"
         )
         raise typer.Exit(code=1)
+
+
+@mcp_app.command("serve")
+def mcp_serve(
+    workspace: Annotated[
+        Path | None,
+        typer.Option(
+            "--workspace",
+            help="Workspace root directory (default: current directory).",
+        ),
+    ] = None,
+) -> None:
+    """Run the read-only Poseidon MCP stdio server."""
+    _configure_utf8_output()
+    reconfigure = getattr(sys.stdin, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(encoding="utf-8")
+
+    root = workspace if workspace is not None else get_working_dir()
+    try:
+        mode = os.lstat(root).st_mode
+    except OSError:
+        sys.stderr.write("Error: mcp serve: invalid workspace directory\n")
+        raise typer.Exit(code=2) from None
+    if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+        sys.stderr.write("Error: mcp serve: invalid workspace directory\n")
+        raise typer.Exit(code=2) from None
+
+    serve_stdio(root.resolve(), sys.stdin, sys.stdout)
 
 
 @config_app.command("init")
