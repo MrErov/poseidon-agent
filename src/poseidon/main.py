@@ -24,6 +24,11 @@ from poseidon.checks import (
     load_checks,
     verify_checks,
 )
+from poseidon.ci_check import (
+    CI_EXIT_ERROR,
+    evaluate_ci_check,
+    render_ci_check_json,
+)
 from poseidon.config_manager import (
     MINIMAL_EXECUTORS,
     ConfigError,
@@ -212,6 +217,53 @@ skill_app = typer.Typer(
     add_completion=False,
 )
 app.add_typer(skill_app, name="skill")
+
+# CI governance gate command group
+ci_app = typer.Typer(
+    help="Offline CI/PR governance gates.",
+    add_completion=False,
+)
+app.add_typer(ci_app, name="ci")
+
+
+@ci_app.command("check")
+def ci_check_command(
+    spec: Annotated[
+        str | None,
+        typer.Option("--spec", help="Check a single workspace-confined spec."),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit canonical schema-v1 JSON."),
+    ] = False,
+    allow_drifted_accepted: Annotated[
+        bool,
+        typer.Option(
+            "--allow-drifted-accepted",
+            help="Allow drifted-accepted verdict in addition to no-drift.",
+        ),
+    ] = False,
+) -> None:
+    """Run offline deterministic governance checks across workspace specs."""
+    _configure_utf8_output()
+    payload, exit_code = evaluate_ci_check(
+        get_working_dir().resolve(),
+        spec=spec,
+        allow_drifted_accepted=allow_drifted_accepted,
+    )
+    if json_output:
+        typer.echo(render_ci_check_json(payload), nl=False)
+    elif exit_code == CI_EXIT_ERROR:
+        sys.stderr.write(f"Error: ci check: {payload['detail']}\n")
+    else:
+        for item in payload["specs"]:
+            if item["ok"]:
+                typer.echo(f"PASS {item['path']}")
+            else:
+                joined = ", ".join(item["violations"])
+                typer.echo(f"FAIL {item['path']}: {joined}")
+    if exit_code != 0:
+        raise typer.Exit(code=exit_code)
 
 
 @skill_app.command("print")

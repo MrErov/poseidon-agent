@@ -63,6 +63,9 @@ poseidon mcp sync graphify --from opencode --to claude
 # Run the read-only MCP stdio server for external MCP clients
 poseidon mcp serve --workspace .
 
+# Run the offline deterministic CI/PR governance gate (exit 0/1/2)
+poseidon ci check --json
+
 # Resume a failed phase instead of paying for it again (API executor)
 poseidon run --phase 1a --spec specs/US-001.md --resume
 

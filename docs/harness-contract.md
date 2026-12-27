@@ -188,3 +188,7 @@ External harnesses and CI agents (Claude Code, Codex, OpenCode, Antigravity, Cur
 ## `poseidon mcp serve [--workspace PATH]`
 
 Zero-dependency, offline, strictly read-only MCP (`2024-11-05`) stdio JSON-RPC 2.0 NDJSON server for external MCP clients. Exposes exactly three read-only tools (`readOnlyHint: true`, `destructiveHint: false`): `poseidon_status`, `poseidon_skill_print`, and `poseidon_checks_verify` (never exposes mutating, LLM-invoking, or human-decision tools). Writes single-line UTF-8 JSON-RPC 2.0 responses on `stdout` with empty `stderr`, zero file writes, zero network calls, and fail-closed `os.lstat` symlink checks; exits `0` on EOF and `2` on an invalid or symlinked `--workspace`.
+
+## `poseidon ci check [--spec PATH] [--json] [--allow-drifted-accepted]`
+
+Offline, zero-LLM, read-only CI/PR governance gate. Verifies every discovered spec in `specs/*.spec.md` (or a single confined `--spec`) is `certified`, has `audit_evidence: ok`, clean drift (`no-drift`, plus `drifted-accepted` only with `--allow-drifted-accepted`), and passing optional `.checks.yaml` sidecars. Exits `0` on pass, `1` on governance violation, and `2` on invalid workspace/`--spec` input, emitting a 7-key schema-v1 JSON envelope under `--json`.
