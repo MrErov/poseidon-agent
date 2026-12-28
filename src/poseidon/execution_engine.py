@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import sys
 import threading
 from typing import Any
 
@@ -96,18 +98,23 @@ class ExecutionEngine:
     ) -> str:
         if cancel_event is not None and cancel_event.is_set():
             raise InputValidationError("Execution cancelled before API call.")
-        litellm = _import_litellm()
-        try:
-            response = litellm.completion(
-                model=model_name,
-                messages=messages,
-                temperature=0.0,
-                timeout=300,
-            )
-        except Exception as exc:
-            raise CompletionError(
-                f"Could not run with model '{model_name}': {exc}"
-            ) from exc
+        with contextlib.redirect_stdout(sys.stderr):
+            litellm = _import_litellm()
+            try:
+                litellm.suppress_debug_info = True
+            except AttributeError:
+                pass
+            try:
+                response = litellm.completion(
+                    model=model_name,
+                    messages=messages,
+                    temperature=0.0,
+                    timeout=300,
+                )
+            except Exception as exc:
+                raise CompletionError(
+                    f"Could not run with model '{model_name}': {exc}"
+                ) from exc
         try:
             # Capture usage before content validation: a malformed/empty response
             # can still carry billable token usage. Extraction is best-effort.

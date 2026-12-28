@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import math
 import os
+import stat
 import tempfile
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
@@ -22,6 +23,42 @@ from poseidon.model_router import (
 )
 from poseidon.scope_gate import is_valid_scope_pattern
 from poseidon.utils import get_working_dir
+
+GLOBAL_CONFIG_ENV_VAR: str = "POSEIDON_GLOBAL_CONFIG"
+
+
+def get_global_config_path() -> Path:
+    """Return the user-global config.yaml path (env override or ~/.poseidon/config.yaml)."""
+    override = os.environ.get(GLOBAL_CONFIG_ENV_VAR, "").strip()
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / ".poseidon" / "config.yaml"
+
+
+def resolve_effective_config(
+    working_dir: Path | None = None,
+) -> tuple[Path, Literal["local", "global", "missing"]]:
+    """Resolve effective config.yaml path with whole-file fallback to global config."""
+    base_dir = working_dir if working_dir is not None else get_working_dir()
+    local_path = base_dir / "config.yaml"
+    try:
+        os.lstat(local_path)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return local_path, "local"
+    else:
+        return local_path, "local"
+
+    global_path = get_global_config_path()
+    try:
+        os.lstat(global_path)
+    except FileNotFoundError:
+        return local_path, "missing"
+    except OSError:
+        return global_path, "global"
+    else:
+        return global_path, "global"
 
 
 @dataclass(frozen=True)
@@ -106,9 +143,11 @@ class ConfigManager:
     }
 
     def __init__(self, config_path: str | Path | None = None) -> None:
-        self.config_path = (
-            Path(config_path) if config_path is not None else get_working_dir() / "config.yaml"
-        )
+        if config_path is not None:
+            self.config_path = Path(config_path)
+            self.config_source: Literal["local", "global", "missing"] = "local"
+        else:
+            self.config_path, self.config_source = resolve_effective_config()
 
     @property
     def default_role(self) -> str:
@@ -396,8 +435,27 @@ class ConfigManager:
             raise ConfigValidationError("Herdr 'read_lines' cannot be negative")
 
     def _load_and_validate(self) -> dict[str, Any]:
-        if not self.config_path.is_file():
+        if self.config_source == "global":
+            try:
+                parent_st = os.lstat(self.config_path.parent)
+            except OSError as exc:
+                raise ConfigError(
+                    f"Could not inspect {self.config_path.parent}: {exc}"
+                ) from exc
+            if stat.S_ISLNK(parent_st.st_mode) or not stat.S_ISDIR(parent_st.st_mode):
+                raise ConfigError(
+                    f"{self.config_path.parent} must be a regular directory."
+                )
+
+        try:
+            st = os.lstat(self.config_path)
+        except FileNotFoundError:
             return {}
+        except OSError as exc:
+            raise ConfigError(f"Could not inspect {self.config_path}: {exc}") from exc
+
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            raise ConfigError(f"{self.config_path} must be a regular file.")
 
         try:
             data = yaml.safe_load(self.config_path.read_text(encoding="utf-8")) or {}

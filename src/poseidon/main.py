@@ -36,6 +36,8 @@ from poseidon.config_manager import (
     ConfigValidationError,
     create_default_config,
     create_minimal_config,
+    get_global_config_path,
+    resolve_effective_config,
     save_config,
 )
 from poseidon.console import configure_utf8_output
@@ -464,10 +466,50 @@ def config_init(
             help="Executor for --minimal (claude-code, codex, opencode, antigravity, api).",
         ),
     ] = None,
+    global_config: Annotated[
+        bool,
+        typer.Option(
+            "--global",
+            help=(
+                "Write user-global ~/.poseidon/config.yaml "
+                "instead of repo-local config.yaml."
+            ),
+        ),
+    ] = False,
 ) -> None:
     """Create config.yaml by choosing an executor and, if needed, models."""
     _configure_utf8_output()
-    target = Path(path) if path is not None else get_working_dir() / "config.yaml"
+    if global_config and path is not None:
+        error_console.print(
+            "[bold red]Error:[/bold red] --global cannot be combined with --path."
+        )
+        raise typer.Exit(code=1)
+
+    if global_config:
+        target = get_global_config_path()
+    else:
+        target = Path(path) if path is not None else get_working_dir() / "config.yaml"
+
+    if global_config:
+        try:
+            parent_mode = os.lstat(target.parent).st_mode
+        except FileNotFoundError:
+            parent_mode = None
+        except OSError as exc:
+            error_console.print(
+                f"[bold red]Error:[/bold red] Could not inspect "
+                f"{escape(_display_path(target.parent))}: {escape(str(exc))}"
+            )
+            raise typer.Exit(code=1) from None
+
+        if parent_mode is not None and (
+            stat.S_ISLNK(parent_mode) or not stat.S_ISDIR(parent_mode)
+        ):
+            error_console.print(
+                f"[bold red]Error:[/bold red] {escape(_display_path(target.parent))} "
+                "must be a regular directory."
+            )
+            raise typer.Exit(code=1)
 
     if minimal and executor is None:
         allowed = "|".join(MINIMAL_EXECUTORS)
@@ -519,29 +561,31 @@ def config_init(
                 )
                 raise typer.Exit(code=1)
 
-        try:
-            specs_mode = os.lstat(specs_dir).st_mode
-        except FileNotFoundError:
-            specs_mode = None
-        except OSError as exc:
-            error_console.print(
-                f"[bold red]Error:[/bold red] Could not inspect "
-                f"{escape(_display_path(specs_dir))}: {escape(str(exc))}"
-            )
-            raise typer.Exit(code=1) from None
+        if not global_config:
+            try:
+                specs_mode = os.lstat(specs_dir).st_mode
+            except FileNotFoundError:
+                specs_mode = None
+            except OSError as exc:
+                error_console.print(
+                    f"[bold red]Error:[/bold red] Could not inspect "
+                    f"{escape(_display_path(specs_dir))}: {escape(str(exc))}"
+                )
+                raise typer.Exit(code=1) from None
 
-        if specs_mode is not None and (
-            stat.S_ISLNK(specs_mode) or not stat.S_ISDIR(specs_mode)
-        ):
-            error_console.print(
-                f"[bold red]Error:[/bold red] {escape(_display_path(specs_dir))} "
-                "exists and is not a directory."
-            )
-            raise typer.Exit(code=1)
+            if specs_mode is not None and (
+                stat.S_ISLNK(specs_mode) or not stat.S_ISDIR(specs_mode)
+            ):
+                error_console.print(
+                    f"[bold red]Error:[/bold red] {escape(_display_path(specs_dir))} "
+                    "exists and is not a directory."
+                )
+                raise typer.Exit(code=1)
 
         try:
             saved = save_config(config, target)
-            specs_dir.mkdir(exist_ok=True)
+            if not global_config:
+                specs_dir.mkdir(exist_ok=True)
         except OSError as exc:
             error_console.print(
                 f"[bold red]Error:[/bold red] Could not initialize "
@@ -559,10 +603,16 @@ def config_init(
             table.add_row(role_name, settings["executor"], model_label)
 
         console.print(table)
-        console.print(
-            f"\n[green]✅ Minimal config.yaml created at "
-            f"{_display_path(saved)} and specs/ ready at {_display_path(specs_dir)}.[/green]"
-        )
+        if global_config:
+            console.print(
+                f"\n[green]✅ Minimal global config.yaml created at "
+                f"{_display_path(saved)}.[/green]"
+            )
+        else:
+            console.print(
+                f"\n[green]✅ Minimal config.yaml created at "
+                f"{_display_path(saved)} and specs/ ready at {_display_path(specs_dir)}.[/green]"
+            )
         if normalized_executor == "api":
             console.print(
                 "Set [bold]NVIDIA_NIM_API_KEY[/bold] (or another provider key) "
@@ -577,6 +627,26 @@ def config_init(
             )
         console.print("Run [bold]poseidon doctor[/bold] to verify your setup.")
         return
+
+    if global_config:
+        try:
+            target_mode = os.lstat(target).st_mode
+        except FileNotFoundError:
+            target_mode = None
+        except OSError as exc:
+            error_console.print(
+                f"[bold red]Error:[/bold red] Could not inspect "
+                f"{escape(_display_path(target))}: {escape(str(exc))}"
+            )
+            raise typer.Exit(code=1) from None
+        if target_mode is not None and (
+            stat.S_ISLNK(target_mode) or not stat.S_ISREG(target_mode)
+        ):
+            error_console.print(
+                f"[bold red]Error:[/bold red] {escape(_display_path(target))} "
+                "is not a regular file."
+            )
+            raise typer.Exit(code=1)
 
     existing: dict[str, Any] = {}
     if target.is_file():
@@ -705,7 +775,10 @@ def models_list() -> None:
     console.print(table)
 
     if manager.config_path.is_file():
-        console.print(f"[dim]Source: {_display_path(manager.config_path)}[/dim]")
+        source_suffix = " (global)" if manager.config_source == "global" else ""
+        console.print(
+            f"[dim]Source: {_display_path(manager.config_path)}{source_suffix}[/dim]"
+        )
         roles = manager.load().get("roles") or {}
         executors = sorted({_effective_executor(settings) for settings in roles.values()})
         if executors and executors != ["api"]:
@@ -2299,29 +2372,39 @@ def doctor_command(
         )
 
     # 3. config.yaml
-    config_path = working_dir / "config.yaml"
+    config_path, config_source = resolve_effective_config(working_dir)
     configured_executors: set[str] = set()
     security_config: dict[str, Any] | None = {}
-    if config_path.is_file():
+    if config_source != "missing":
         try:
             cm = ConfigManager(config_path)
+            if config_source == "global":
+                cm.config_source = "global"
             data = cm.load()
             security_config = data
             roles = data.get("roles") or {}
             configured_executors = {
                 _effective_executor(settings) for settings in roles.values()
             }
+            valid_msg = (
+                "Valid global configuration loaded (global)"
+                if config_source == "global"
+                else "Valid configuration loaded"
+            )
             table.add_row(
                 "config.yaml",
                 "[green]✅[/green]",
-                "Valid configuration loaded",
+                valid_msg,
             )
         except ConfigError as exc:
             security_config = None
+            invalid_prefix = (
+                "Invalid (global):" if config_source == "global" else "Invalid:"
+            )
             table.add_row(
                 "config.yaml",
                 "[red]❌[/red]",
-                f"Invalid: {exc}",
+                f"{invalid_prefix} {exc}",
             )
             all_ok = False
     else:

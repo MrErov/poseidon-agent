@@ -260,12 +260,13 @@ class PhaseRunner:
         self._human_override_reason: str | None = None
         self._human_override: dict[str, Any] | None = None
         spec_input_hash = self._spec_input_hash(phase, spec_path, working_dir)
-        config_file = ConfigManager().config_path
+        config_manager = ConfigManager()
+        config_file = config_manager.config_path
         config_abs = config_file if config_file.is_absolute() else working_dir / config_file
         config_hash = hash_file(config_abs)
         config_manifest_path = (
             self._relative_posix(config_abs, working_dir)
-            if config_hash is not None
+            if config_hash is not None and config_manager.config_source == "local"
             else None
         )
         outcome: dict[str, Any] = {"status": "error", "error": None, "error_type": None}

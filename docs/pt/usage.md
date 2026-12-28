@@ -54,6 +54,9 @@ poseidon config init
 # Configuração mínima não interativa (sem bloco herdr) + diretório specs/
 poseidon config init --minimal --executor claude-code
 
+# Grave uma configuração global de fallback em ~/.poseidon/config.yaml (usada quando o repo não tem config.yaml local)
+poseidon config init --global --minimal --executor antigravity
+
 # Registro MCP: veja todo servidor MCP através dos seus agents
 poseidon mcp list
 
