@@ -103,7 +103,7 @@ Errors emit deterministic JSON on `stdout` (empty `stderr`) with fixed static `d
 
 ## `poseidon run --phase <PHASE> --json [...]`
 
-Strictly non-interactive execution of any phase (`0`, `1a`, `1b`, `2`, `3`, `4`, aliases/stems/custom) across all executors (`api`, `claude-code`, `codex`, `opencode`, `antigravity`, `herdr`). Never invokes `questionary`.
+Strictly non-interactive execution of any phase (`0`, `1a`, `1b`, `2`, `3`, `4`, aliases/stems/custom) across all executors (`api`, `claude-code`, `codex`, `opencode`, `antigravity`, `herdr`), plus zero-LLM `poseidon run --phase 2 --verify-only` (`US-055`) which verifies `test_command`, writes `specs/<name>.tdd.<N>.evidence.json` + `specs/<name>.tdd.<N>.md`, and transitions `status` to `implemented` without invoking an LLM (`model: null`, `usage: null`). Never invokes `questionary`.
 
 ### Canonical 19-Key Envelope (`exit 0`, `1`, or `2`)
 
@@ -137,7 +137,7 @@ Strictly non-interactive execution of any phase (`0`, `1a`, `1b`, `2`, `3`, `4`,
 
 | `error` | `exit_code` | `detail` | Trigger |
 |---|---|---|---|
-| `invalid-arguments` | `2` | fixed static string (`stderr` empty) | `-i`/`--interactive`, missing/blank `--phase` (even with `--resume`), or invalid CLI `--executor`. |
+| `invalid-arguments` | `2` | fixed static string (`stderr` empty) | `-i`/`--interactive`, missing/blank `--phase` (even with `--resume`), invalid CLI `--executor`, or invalid `--verify-only` combination (non-Phase-2, `--interactive`, `--resume`, `--allow-unverified-tdd`, or `--scope-gate` other than `off`). |
 | `config-invalid` | `2` | `"invalid config.yaml"` (`stderr` empty) | `config.yaml` fails parsing/validation (`executor`/`model` remain `null`). |
 | `invalid-input` | `1` | sanitized engine message | Unknown phase, missing cold memory, local `.meta-skills` symlink conflict, missing API `--model`, Phase `1b` `--resume`, unsupported `--resume` executor, preflight/audit-limit failure. |
 | `gate-blocked` | `1` | sanitized engine message | State-machine `GateError` (runs before cold-memory load). |

@@ -1219,6 +1219,13 @@ def run_phase(
             help="Allow unverified TDD evidence with --approved-by NAME.",
         ),
     ] = False,
+    verify_only: Annotated[
+        bool,
+        typer.Option(
+            "--verify-only",
+            help="Verify Phase 2 TDD evidence directly without invoking an LLM executor.",
+        ),
+    ] = False,
     json_output: Annotated[
         bool,
         typer.Option(
@@ -1248,18 +1255,33 @@ def run_phase(
             scope_gate=scope_gate,
             test_command=test_command,
             allow_unverified_tdd=allow_unverified_tdd,
+            verify_only=verify_only,
         )
         return
 
+    if verify_only:
+        detail = _check_verify_only_preconditions(
+            phase=phase,
+            interactive=interactive,
+            resume=resume,
+            allow_unverified_tdd=allow_unverified_tdd,
+            scope_gate=scope_gate,
+            executor=executor,
+        )
+        if detail is not None:
+            error_console.print(f"[bold red]Error:[/bold red] {escape(detail)}")
+            raise typer.Exit(code=2)
+
     load_dotenv()
 
-    if resume is not None and not phase:
-        phase = "0"
-    elif interactive or not phase:
-        phase, spec, role = _wizard_defaults(phase, spec, role)
+    if not verify_only:
+        if resume is not None and not phase:
+            phase = "0"
+        elif interactive or not phase:
+            phase, spec, role = _wizard_defaults(phase, spec, role)
 
     _run_phase_plain(
-        phase=phase,
+        phase=phase or "2",
         spec=spec,
         context=context,
         model=model,
@@ -1274,7 +1296,32 @@ def run_phase(
         scope_gate=scope_gate,
         test_command=test_command,
         allow_unverified_tdd=allow_unverified_tdd,
+        verify_only=verify_only,
     )
+
+
+def _check_verify_only_preconditions(
+    *,
+    phase: str | None,
+    interactive: bool,
+    resume: str | None,
+    allow_unverified_tdd: bool,
+    scope_gate: str | None,
+    executor: str | None,
+) -> str | None:
+    if interactive:
+        return "--verify-only cannot be combined with --interactive"
+    if canonical_phase_for_output(phase) != "2":
+        return "--verify-only requires --phase 2"
+    if resume is not None:
+        return "--verify-only cannot be combined with --resume"
+    if allow_unverified_tdd:
+        return "--verify-only cannot be combined with --allow-unverified-tdd"
+    if scope_gate not in (None, "off"):
+        return "--verify-only cannot be combined with --scope-gate"
+    if executor is not None and executor.strip().lower() not in VALID_EXECUTORS:
+        return "invalid --executor value"
+    return None
 
 
 def _run_phase_plain(
@@ -1294,6 +1341,7 @@ def _run_phase_plain(
     scope_gate: str | None,
     test_command: str | None,
     allow_unverified_tdd: bool,
+    verify_only: bool = False,
 ) -> None:
     """Shared non-JSON phase execution body used by ``run`` and ``audit``."""
     # Imported here so unrelated commands do not pay litellm's startup cost.
@@ -1390,6 +1438,7 @@ def _run_phase_plain(
             scope_gate=scope_gate,
             test_command=test_command,
             allow_unverified_tdd=allow_unverified_tdd,
+            verify_only=verify_only,
         )
     except GateError as exc:
         error_console.print(str(exc), style="bold red", markup=False)
@@ -1613,6 +1662,7 @@ def _run_phase_json(
     scope_gate: str | None,
     test_command: str | None,
     allow_unverified_tdd: bool,
+    verify_only: bool = False,
 ) -> None:
     """Non-interactive ``poseidon run --json`` execution path (US-047)."""
     root = get_working_dir().resolve()
@@ -1673,6 +1723,25 @@ def _run_phase_json(
             )
         )
         return
+
+    if verify_only:
+        verify_err = _check_verify_only_preconditions(
+            phase=phase,
+            interactive=False,
+            resume=resume,
+            allow_unverified_tdd=allow_unverified_tdd,
+            scope_gate=scope_gate,
+            executor=executor,
+        )
+        if verify_err is not None:
+            _emit_run_json_and_exit(
+                _error_payload(
+                    error_code="invalid-arguments",
+                    exit_code=2,
+                    detail=verify_err,
+                )
+            )
+            return
 
     if executor is not None and executor.strip().lower() not in VALID_EXECUTORS:
         _emit_run_json_and_exit(
@@ -1820,6 +1889,7 @@ def _run_phase_json(
                 scope_gate=scope_gate,
                 test_command=test_command,
                 allow_unverified_tdd=allow_unverified_tdd,
+                verify_only=verify_only,
             )
     except Exception as exc:
         if isinstance(exc, (CompletionError, DelegationError)):

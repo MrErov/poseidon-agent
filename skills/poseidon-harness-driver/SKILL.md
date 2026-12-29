@@ -36,11 +36,11 @@ Drive Poseidon Agent strictly through its certified `schema_version: 1` JSON CLI
 | Phase `0` (bootstrap) | `poseidon run --phase 0 --json` | Explicit Navigator instruction only; no `--spec` (`spec: null`, `verdict: null`) |
 | Phase `1a` (spec writer) | `poseidon run --phase 1a --json --spec <path> --context <navigator-story.md>` | Explicit Navigator instruction + Navigator-supplied Markdown story file only (`spec` non-null saved path, `verdict: null`) |
 | Phase `1b` (blind audit) | `poseidon audit --json --spec <path>` | **Always** use `poseidon audit --json` (never `run --phase 1b`, never `--context`/`--resume`) |
-| Phase `2` (TDD) | `poseidon run --phase 2 --json --spec <path>` | Only when `gate == "pass"` and `requires_navigator_approval == false` (`verdict: null`) |
+| Phase `2` (TDD) | `poseidon run --phase 2 --json --spec <path>` | Unattended/external-executor dispatch when `gate == "pass"` and `requires_navigator_approval == false` (`verdict: null`); in-session coding agents implementing TDD directly within `write_scope` close the gate via `poseidon run --phase 2 --verify-only --json --spec <path>` (zero-LLM, runs `test_command`, writes `.tdd.<N>.evidence.json` + `.tdd.<N>.md`) |
 | Phase `3` (ODD) | `poseidon run --phase 3 --json --spec <path>` | Explicit Navigator instruction only; never auto-dispatched from `next_action` |
 | Phase `4` (drift) | `poseidon run --phase 4 --json --spec <path>` | Only when `gate == "pass"`, `requires_navigator_approval == false`, and `next_action == "run:4"` |
 
-- **Subcommand flag separation:** `poseidon audit` accepts only `--spec`, `--executor`, `--model`, `--role`, `--herdr-agent`, `--debug` (and Typer's automatic `--no-debug`; the driver needs neither), `--force`, `--approved-by`, `--override-reason`, `--json`. `--scope-gate`, `--test-command`, and `--allow-unverified-tdd` exist **only** on `poseidon run`.
+- **Subcommand flag separation:** `poseidon audit` accepts only `--spec`, `--executor`, `--model`, `--role`, `--herdr-agent`, `--debug` (and Typer's automatic `--no-debug`; the driver needs neither), `--force`, `--approved-by`, `--override-reason`, `--json`. `--scope-gate`, `--test-command`, `--allow-unverified-tdd`, and `--verify-only` (Phase `2` only) exist **only** on `poseidon run`.
 - **`--context` applicability:** mandatory on `1a` (`--context <navigator-story.md>` provided by Navigator; driver never fabricates content), optional (omitted by default) on `0`, `2`, `3`, `4`, and **forbidden** on `1b`.
 
 ## 2. Strict Envelope Schemas & Fail-Closed Parsing
@@ -67,7 +67,7 @@ Keys: `artifacts`, `blockers`, `detail`, `duration_seconds`, `error`, `executor`
 - **Exit codes & channels:**
   - `exit 0` (`ok: true`, `error: null`, `detail: null`): canonical 19-key JSON on `stdout`, Rich/Markdown/progress on `stderr`. Note: `1b` `rejected`, `4` `drifted`, and `4` `observation-blocked` all exit `0` — always decide from `verdict`/`spec_status`/`gate`/`blockers`/`next_action`/`requires_navigator_approval`.
   - `exit 2` (`ok: false`, empty `stderr`, static `detail` only):
-    - `invalid-arguments`: `"--json cannot be combined with --interactive"`, `"--json requires --phase"`, `"invalid --executor value"`, `"--spec must not be blank"`, `"audit requires --spec when specs/ does not contain exactly one spec"`, `"spec path is outside workspace"`, or `"spec not found or not a regular file"`.
+    - `invalid-arguments`: `"--json cannot be combined with --interactive"`, `"--json requires --phase"`, `"invalid --executor value"`, `"--spec must not be blank"`, `"audit requires --spec when specs/ does not contain exactly one spec"`, `"spec path is outside workspace"`, `"spec not found or not a regular file"`, `"--verify-only cannot be combined with --interactive"`, `"--verify-only requires --phase 2"`, `"--verify-only cannot be combined with --resume"`, `"--verify-only cannot be combined with --allow-unverified-tdd"`, or `"--verify-only cannot be combined with --scope-gate"`.
     - `config-invalid`: `"invalid config.yaml"`.
     - Native Click/Typer unknown-option parse errors emit empty `stdout` and error text on `stderr` (`exit 2`).
   - `exit 1` (`ok: false`, Rich/diagnostics on `stderr`):
@@ -102,7 +102,7 @@ Keys: `artifacts`, `blockers`, `detail`, `duration_seconds`, `error`, `executor`
 - **(2) Blocked gate (`gate == "blocked"`, `requires_navigator_approval == false`):** If `next_action == "run:1b"`, `audit_rounds < max_audit_rounds`, and non-empty `blockers` consists exclusively of `audit-evidence-missing` and/or `audit-evidence-invalid` → run `poseidon audit --json --spec <path>`. If `blockers` contains `spec-unreadable`, `audit-limit-reached`, or any other value, or `next_action != "run:1b"` → **STOP & escalate**.
 - **(3) Open gate (`gate == "pass"`, `requires_navigator_approval == false`):**
   - `run:1b` → `poseidon audit --json --spec <path>`
-  - `run:2` → `poseidon run --phase 2 --json --spec <path>`
+  - `run:2` → `poseidon run --phase 2 --json --spec <path>` (or `poseidon run --phase 2 --verify-only --json --spec <path>` after an active coding-agent driver implements RED → GREEN directly in-session within `write_scope`)
   - `run:3` → **STOP & escalate** (human observation gate; never auto-invoke Phase `3`)
   - `run:4` → `poseidon run --phase 4 --json --spec <path>`
   - `none` with `status == "certified"` → **COMPLETE**

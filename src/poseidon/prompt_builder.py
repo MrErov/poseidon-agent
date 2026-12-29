@@ -103,17 +103,19 @@ class PromptBuilder:
                 "--- CONTEXT END ---"
             )
         if artifact_path is not None:
-            ownership_instruction = (
-                "Return the complete audit report directly in your response "
-                f"(or write it to '{artifact_path.as_posix()}' if permitted); "
-                "do not fail if file-writing tools are unavailable — "
-                "Poseidon saves the report atomically from your response."
-                if phase_kind == "goldfish"
-                else (
+            if phase_kind in {"goldfish", "drift"}:
+                report_label = "audit" if phase_kind == "goldfish" else "drift"
+                ownership_instruction = (
+                    f"Return the complete {report_label} report directly in your response "
+                    f"(or write it to '{artifact_path.as_posix()}' if permitted); "
+                    "do not fail if file-writing tools are unavailable — "
+                    "Poseidon saves the report atomically from your response."
+                )
+            else:
+                ownership_instruction = (
                     f"Write your artifact to '{artifact_path.as_posix()}' "
                     "(exact path; do not choose another)."
                 )
-            )
             artifact_lines = [
                 "--- POSEIDON ARTIFACT OWNERSHIP ---",
                 ownership_instruction,

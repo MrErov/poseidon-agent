@@ -1,7 +1,7 @@
 # CONTEXT: cli
 
 ## Purpose
-Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry sync, model inspection, workspace mirroring, snapshots, lens replay, provisioning, and offline diagnostics.
+Typer CLI exposing Poseidon phase orchestration, config, MCP sync/stdio, model checks, workspace mirroring, snapshots, lens replay, provisioning, and offline diagnostics.
 
 ## Responsibilities
 - Parse subcommands (`run`, `audit`, `approve`, `observe`, `status`, `demo`, `tui`, `doctor`, `config`, `mcp`, `models`, `checks`, `snapshot`, `lens`, `workspace`, `provision`, `skill`, `ci`, `clean`)
@@ -12,7 +12,7 @@ Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry syn
 
 ## Public interface
 - `poseidon` — Typer entry point (`src/poseidon/main.py:app`)
-- `poseidon run` — Run a phase (`--phase`, `--spec`, `--context`, `--role`, `--executor`, `--model`, `--resume`, `-i/--interactive`, `--json` [US-047 schema-v1 JSON via `run_output.py`, Rich/errors to `stderr`], `--force`, `--approved-by`, `--override-reason`, `--scope-gate`, `--test-command`, `--allow-unverified-tdd`)
+- `poseidon run` — Run a phase (`--phase`, `--spec`, `--context`, `--role`, `--executor`, `--model`, `--resume`, `-i/--interactive`, `--verify-only` [US-055 zero-LLM Phase 2 TDD gate], `--json` [US-047 schema-v1 JSON via `run_output.py`, Rich/errors to `stderr`], `--force`, `--approved-by`, `--override-reason`, `--scope-gate`, `--test-command`, `--allow-unverified-tdd`)
 - `poseidon audit` — Non-interactive Phase 1b blind audit (`--spec`, `--executor`, `--model`, `--role`, `--herdr-agent`, `--debug`, `--force`, `--approved-by`, `--override-reason`, `--json`; US-048: confined-spec pre-check, 19-key JSON)
 - `poseidon approve` / `poseidon observe` — Offline human-Navigator decisions via `human_decisions.py` (US-050: `audited->approved`, `approved|implemented->observed` + `.observation.md`, 16-key `--json`, exit `0`/`1`/`2`)
 - `poseidon status [--json] [--spec PATH]` — Phases, default role, `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid`, `jsonl/traces/metrics` flags; `--json` emits schema-v1 harness contract (`next_action`, `gate`, `blockers`, `requires_navigator_approval`, exit `0`/`2`)
@@ -44,9 +44,9 @@ Typer CLI exposing Poseidon phase orchestration, configuration, MCP registry syn
 - Run: `poseidon --help`
 
 ## Gotchas / Observed tech debt
-- `src/poseidon/main.py` mixes Typer handlers and interactive wizard helpers in one large file; `--resume` supports only `herdr` and `api`
-- Read-only/contract modules (`status.py`, `run_output.py`, `human_decisions.py`, `doctor.py`, `snapshots.py`, `model_catalog.py`, `lens.py`, `provision.py`) never import `poseidon.core`, `litellm`, or OpenTelemetry, never follow symlinks, and never disclose secrets/URLs
-- `lens replay` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)`; `build.spec` mirrors `provision.SKILL_FILES` plus `driver_skill_datas`; external driver skill: `skills/poseidon-harness-driver/SKILL.md` (US-049, US-051)
+- `src/poseidon/main.py` mixes Typer handlers and wizard helpers in one file; `--resume` supports only `herdr` and `api`
+- Contract modules (`status.py`, `run_output.py`, `human_decisions.py`, `doctor.py`, `snapshots.py`, `model_catalog.py`, `lens.py`, `provision.py`) never import `poseidon.core`, `litellm`, or OpenTelemetry, never follow symlinks, and never disclose secrets/URLs
+- `lens replay` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)`; `build.spec` mirrors `provision.SKILL_FILES` + `driver_skill_datas`; driver skill: `skills/poseidon-harness-driver/SKILL.md` (US-049, US-051)
 
 ## Last updated
-2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046..049) · 2026-12-26 (US-050..053) · 2026-12-28 (US-054)
+2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046..049) · 2026-12-26 (US-050..053) · 2026-12-29 (US-054/US-055)

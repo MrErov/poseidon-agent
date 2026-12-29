@@ -15,6 +15,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import yaml
 from rich.console import Console
 from rich.markdown import Markdown
 
@@ -224,6 +225,8 @@ class PhaseRunner:
         scope_gate: str | None = None,
         test_command: str | None = None,
         allow_unverified_tdd: bool = False,
+        *,
+        verify_only: bool = False,
     ) -> str:
         """Validate and run a phase with run correlation and an OTLP flush."""
         self._last_verdict = None
@@ -232,13 +235,31 @@ class PhaseRunner:
         if executor != "api" and executor not in _LOCAL_EXECUTORS | {"herdr"}:
             raise InputValidationError(f"Unsupported executor: '{executor}'.")
 
-        if model_name is None and executor == "api":
-            model_name = self.model_router.resolve(phase)
+        if verify_only:
+            if self._canonical_phase_id(phase) != "2":
+                raise InputValidationError("--verify-only requires --phase 2.")
+            if resume_session is not None:
+                raise InputValidationError(
+                    "--verify-only cannot be combined with --resume."
+                )
+            if allow_unverified_tdd:
+                raise InputValidationError(
+                    "--verify-only cannot be combined with --allow-unverified-tdd."
+                )
+            if scope_gate not in (None, "off"):
+                raise InputValidationError(
+                    "--verify-only cannot be combined with --scope-gate."
+                )
+            model_name = None
+            self.execution_engine.last_usage = None
+        else:
+            if model_name is None and executor == "api":
+                model_name = self.model_router.resolve(phase)
 
-        if executor == "api" and not (model_name and model_name.strip()):
-            raise InputValidationError(
-                "The --model parameter is required when executor='api'."
-            )
+            if executor == "api" and not (model_name and model_name.strip()):
+                raise InputValidationError(
+                    "The --model parameter is required when executor='api'."
+                )
         if cancel_event is not None and cancel_event.is_set():
             raise InputValidationError("Execution cancelled before start.")
         if resume_session is not None and self._canonical_phase_id(phase) == "1b":
@@ -289,13 +310,17 @@ class PhaseRunner:
                     phase=phase,
                 )
 
-            scope_gate_mode, scope_gate_ignore = self._resolve_scope_gate(
-                scope_gate,
-                policy_config if isinstance(policy_config, dict) else None,
-            )
-            evidence_mode = self._resolve_evidence_mode(
-                policy_config if isinstance(policy_config, dict) else None
-            )
+            if verify_only:
+                scope_gate_mode = "off"
+                evidence_mode = "enforce"
+            else:
+                scope_gate_mode, scope_gate_ignore = self._resolve_scope_gate(
+                    scope_gate,
+                    policy_config if isinstance(policy_config, dict) else None,
+                )
+                evidence_mode = self._resolve_evidence_mode(
+                    policy_config if isinstance(policy_config, dict) else None
+                )
 
             if policy_config is not None and self._has_policy_stage(
                 policy_config, "preflight"
@@ -343,6 +368,7 @@ class PhaseRunner:
                 test_command=test_command,
                 allow_unverified_tdd=allow_unverified_tdd,
                 run_id=str(run_context["run_id"]),
+                verify_only=verify_only,
             )
             outcome["status"] = "success"
             return result
@@ -658,6 +684,237 @@ class PhaseRunner:
                 phase=phase,
             )
 
+    @staticmethod
+    def _is_test_rel(rel_posix: str) -> bool:
+        if rel_posix.endswith((".spec.md", ".evidence.json")):
+            return False
+        basename = rel_posix.rsplit("/", 1)[-1]
+        return any(
+            fnmatch.fnmatchcase(basename, pattern)
+            for pattern in ("test_*.py", "*_test.py", "*.test.*", "*.spec.*")
+        )
+
+    @classmethod
+    def _discover_verify_only_tests(
+        cls, root: Path, write_scope_patterns: list[str]
+    ) -> list[str]:
+        workspace_files: list[str] = []
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            current_dir = Path(dirpath)
+            safe_dirs: list[str] = []
+            for name in sorted(dirnames):
+                if name in EXCLUDED_DIRS or name.startswith(".env"):
+                    continue
+                candidate_dir = current_dir / name
+                try:
+                    dir_mode = os.lstat(candidate_dir).st_mode
+                except OSError:
+                    continue
+                if stat.S_ISLNK(dir_mode) or not stat.S_ISDIR(dir_mode):
+                    continue
+                safe_dirs.append(name)
+            dirnames[:] = safe_dirs
+
+            for filename in sorted(filenames):
+                if filename.startswith(".env"):
+                    continue
+                candidate = current_dir / filename
+                try:
+                    file_mode = os.lstat(candidate).st_mode
+                except OSError:
+                    continue
+                if stat.S_ISLNK(file_mode) or not stat.S_ISREG(file_mode):
+                    continue
+                try:
+                    rel_posix = candidate.relative_to(root).as_posix()
+                except ValueError:
+                    continue
+                workspace_files.append(rel_posix)
+
+        if write_scope_patterns:
+            matched = [
+                rel_posix
+                for rel_posix in workspace_files
+                if cls._is_test_rel(rel_posix)
+                and any(
+                    fnmatch.fnmatchcase(rel_posix, pattern)
+                    for pattern in write_scope_patterns
+                )
+            ]
+        else:
+            matched = [
+                rel_posix
+                for rel_posix in workspace_files
+                if rel_posix.startswith("tests/") and cls._is_test_rel(rel_posix)
+            ]
+        return sorted(set(matched))
+
+    def _run_verify_only_tdd(
+        self,
+        *,
+        phase: str,
+        spec_path: str | None,
+        context_file: Path | None,
+        executor: str,
+        test_command: str | None,
+        run_id: str | None,
+    ) -> str:
+        from poseidon.status import resolve_confined_spec
+
+        if self._canonical_phase_id(phase) != "2":
+            raise InputValidationError("--verify-only requires --phase 2.")
+
+        root = get_working_dir().resolve()
+        raw_spec = (spec_path or "").strip()
+        if (
+            not raw_spec
+            or "\\" in raw_spec
+            or raw_spec.startswith("/")
+            or re.match(r"^[A-Za-z]:", raw_spec) is not None
+        ):
+            raise InputValidationError(
+                f"Specification path is invalid or outside workspace: {spec_path!r}"
+            )
+        cursor = root
+        for segment in raw_spec.split("/"):
+            if segment in {"", ".", ".."}:
+                raise InputValidationError(
+                    f"Specification path is invalid or outside workspace: {spec_path!r}"
+                )
+            cursor = cursor / segment
+            try:
+                seg_mode = os.lstat(cursor).st_mode
+            except OSError as exc:
+                raise InputValidationError(
+                    f"Specification file not found: {spec_path}"
+                ) from exc
+            if stat.S_ISLNK(seg_mode):
+                raise InputValidationError(
+                    f"Specification path must not be a symlink: {spec_path}"
+                )
+        resolved_spec, spec_err = resolve_confined_spec(raw_spec, root)
+        if spec_err is not None or resolved_spec is None:
+            raise InputValidationError(
+                f"Specification path is invalid or outside workspace: {spec_path!r}"
+            )
+
+        self.state_machine.validate_gate(str(resolved_spec), _ALLOWED_GATE_STATUSES)
+        write_scope_patterns = parse_write_scope(resolved_spec)
+        tdd_test_command = parse_test_command(resolved_spec, override=test_command)
+
+        tdd_artifact_path = self._artifact_path("tdd", resolved_spec, context_file)
+        if tdd_artifact_path is None:
+            raise InputValidationError("Could not resolve TDD artifact path.")
+
+        valid_paths: list[str] = []
+        invalid_paths: list[str] = []
+        exit_code: int | None = None
+        timed_out = False
+        stdout = ""
+        stderr = ""
+
+        if tdd_test_command is None:
+            evidence_status = "missing-command"
+        else:
+            valid_paths = self._discover_verify_only_tests(root, write_scope_patterns)
+            if not valid_paths:
+                evidence_status = "invalid-paths"
+                invalid_paths = ["<no-confined-test-files>"]
+            else:
+                command_result = run_test_command(tdd_test_command, cwd=root)
+                exit_code = command_result.exit_code
+                timed_out = command_result.timed_out
+                stdout = command_result.stdout
+                stderr = command_result.stderr
+                evidence_status = (
+                    "passed" if exit_code == 0 and not timed_out else "failed"
+                )
+
+        verified = evidence_status == "passed"
+        ts = utc_timestamp()
+        evidence_path = evidence_path_for_artifact(tdd_artifact_path)
+        spec_rel = self._relative_posix(resolved_spec, root)
+        artifact_rel = self._relative_posix(tdd_artifact_path, root)
+        evidence_relative = self._relative_posix(evidence_path, root)
+        payload = {
+            "schema_version": 1,
+            "kind": "tdd-evidence",
+            "run_id": run_id or str(uuid.uuid4()),
+            "phase": phase,
+            "spec_path": spec_rel,
+            "tdd_artifact_path": artifact_rel,
+            "test_command": tdd_test_command,
+            "test_paths": valid_paths,
+            "invalid_paths": invalid_paths,
+            "status": evidence_status,
+            "verified": verified,
+            "exit_code": exit_code,
+            "timed_out": timed_out,
+            "stdout": stdout,
+            "stderr": stderr,
+            "override": None,
+            "generated_at": ts,
+        }
+        self._tdd_evidence_path = write_tdd_evidence(root, evidence_path, payload)
+
+        if not verified:
+            if evidence_status == "missing-command":
+                reason = "missing test_command"
+            elif evidence_status == "invalid-paths":
+                reason = f"invalid test paths: {', '.join(invalid_paths)}"
+            elif timed_out:
+                reason = "test command timed out"
+            else:
+                reason = f"test command failed with exit code {exit_code}"
+            raise TestEvidenceError(
+                f"unverified TDD evidence: {reason}; evidence: {evidence_relative}"
+            )
+
+        frontmatter_data = {
+            "phase": "tdd",
+            "test_plan": spec_rel,
+            "tests": [
+                {"name": Path(rel_path).stem, "path": rel_path}
+                for rel_path in valid_paths
+            ],
+            "passed": True,
+            "timestamp": ts,
+        }
+        fm_yaml = yaml.safe_dump(frontmatter_data, sort_keys=False).strip()
+        content = (
+            f"---\n{fm_yaml}\n---\n\n"
+            "# TDD Verification Report (`--verify-only`)\n\n"
+            f"- **Spec:** `{spec_rel}`\n"
+            f"- **Test command:** `{tdd_test_command}`\n"
+            "- **Exit code:** `0`\n"
+            f"- **Verified test files:** {len(valid_paths)}\n"
+        )
+        self._last_response_length = len(content)
+        self.console.print(Markdown(content))
+        artifact_path = self._save_artifact(
+            "tdd", content, resolved_spec, context_file
+        )
+        self._last_artifact_path = artifact_path
+        self._update_spec_metadata(resolved_spec, content, artifact_path, "tdd")
+
+        from poseidon.workspace import WorkspaceConfig, auto_export_if_enabled
+
+        try:
+            data = ConfigManager().load()
+            ws_config = WorkspaceConfig.normalize(data.get("workspace"))
+            auto_export_if_enabled(ws_config, phase)
+        except Exception:
+            pass
+
+        log_event(
+            "phase_end",
+            phase=phase,
+            executor=executor,
+            status="success",
+            artifact_path=str(artifact_path) if artifact_path else None,
+        )
+        return content
+
     def _run_phase(
         self,
         phase: str,
@@ -679,6 +936,7 @@ class PhaseRunner:
         test_command: str | None = None,
         allow_unverified_tdd: bool = False,
         run_id: str | None = None,
+        verify_only: bool = False,
     ) -> str:
         """Execute a phase after validation and run-context setup."""
         log_event(
@@ -689,6 +947,17 @@ class PhaseRunner:
             spec_path=spec_path,
             context_path=context_path,
         )
+
+        if verify_only:
+            context_file = Path(context_path) if context_path else None
+            return self._run_verify_only_tdd(
+                phase=phase,
+                spec_path=spec_path,
+                context_file=context_file,
+                executor=executor,
+                test_command=test_command,
+                run_id=run_id,
+            )
 
         phase_file = self._resolve_phase_file(phase)
         phase_kind = self._phase_kind(phase, phase_file)
