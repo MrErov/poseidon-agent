@@ -898,3 +898,66 @@ class TestAntigravityDocs:
     def test_readmes_mention_antigravity(self, relative_path: str) -> None:
         text = (ROOT / relative_path).read_text(encoding="utf-8")
         assert "antigravity" in text.lower()
+
+
+def test_antigravity_opt_in_auto_approve_flag_and_config_validation(tmp_path: Path) -> None:
+    from poseidon.config_manager import ConfigValidationError
+
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        "version: 2\n"
+        "roles:\n"
+        "  tester:\n"
+        "    executor: antigravity\n"
+        "    model: gemini-4-neon-medium\n"
+        "    auto_approve: true\n"
+        "  auditor:\n"
+        "    executor: antigravity\n"
+        "    model: gemini-helium-high\n",
+        encoding="utf-8",
+    )
+    resolved_yes = ConfigManager(cfg).resolve("2", role="tester")
+    assert resolved_yes.auto_approve is True
+    resolved_no = ConfigManager(cfg).resolve("1b", role="auditor")
+    assert resolved_no.auto_approve is False
+
+    bad_cfg = tmp_path / "bad.yaml"
+    bad_cfg.write_text(
+        "version: 2\nroles:\n  tester:\n    executor: antigravity\n    auto_approve: 'yes'\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigValidationError, match="auto_approve"):
+        ConfigManager(bad_cfg).resolve("2", role="tester")
+
+    captured: list[list[str]] = []
+
+    def _fake_run(self, command, *_args, **_kwargs):
+        captured.append(list(command))
+        return _ok_stream("ok"), "", 0, False
+
+    with patch.object(LocalCLIDelegator, "_run", _fake_run):
+        LocalCLIDelegator(executables={"antigravity": "agy"}, auto_approve=False).execute(
+            "hello", "antigravity"
+        )
+        LocalCLIDelegator(executables={"antigravity": "agy"}, auto_approve=True).execute(
+            "hello", "antigravity"
+        )
+
+    assert "--dangerously-skip-permissions" not in captured[0]
+    assert "--dangerously-skip-permissions" in captured[1]
+
+
+def test_goldfish_prompt_allows_direct_response_without_write_file() -> None:
+    from poseidon.prompt_builder import PromptBuilder
+
+    msgs = PromptBuilder().build_messages(
+        phase="1b",
+        spec_path=Path("specs/US-002.spec.md"),
+        cold_memory="audit rules",
+        artifact_path=Path("specs/US-002.audit.1.md"),
+        phase_kind="goldfish",
+    )
+    user_msg = msgs[-1]["content"]
+    assert "--- POSEIDON ARTIFACT OWNERSHIP ---" in user_msg
+    assert "Return the complete audit report directly in your response" in user_msg
+    assert "do not fail if file-writing tools are unavailable" in user_msg

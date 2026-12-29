@@ -1324,8 +1324,16 @@ def _run_phase_plain(
             else None
         )
         local_delegator = (
-            LocalCLIDelegator(timeout_seconds=execution.timeout_seconds)
-            if execution.timeout_seconds is not None and executor != "herdr"
+            LocalCLIDelegator(
+                timeout_seconds=(
+                    execution.timeout_seconds
+                    if execution.timeout_seconds is not None
+                    else 300.0
+                ),
+                auto_approve=execution.auto_approve,
+            )
+            if (execution.timeout_seconds is not None or execution.auto_approve)
+            and executor != "herdr"
             else None
         )
         config_manager = ConfigManager()
@@ -1717,8 +1725,16 @@ def _run_phase_json(
         if herdr_delegator is not None:
             herdr_delegator.console = run_console
         local_delegator = (
-            LocalCLIDelegator(timeout_seconds=execution.timeout_seconds)
-            if execution.timeout_seconds is not None and resolved_executor != "herdr"
+            LocalCLIDelegator(
+                timeout_seconds=(
+                    execution.timeout_seconds
+                    if execution.timeout_seconds is not None
+                    else 300.0
+                ),
+                auto_approve=execution.auto_approve,
+            )
+            if (execution.timeout_seconds is not None or execution.auto_approve)
+            and resolved_executor != "herdr"
             else None
         )
         runner = PhaseRunner(

@@ -71,6 +71,7 @@ class ExecutionConfig:
     agent: str | None
     herdr: dict[str, Any]
     timeout_seconds: float | None = None
+    auto_approve: bool = False
 
 
 class ConfigManager:
@@ -104,6 +105,7 @@ class ConfigManager:
         "name_prefix",
         "herdr",
         "timeout_seconds",
+        "auto_approve",
     }
     _HERDR_DEFAULTS = {
         "executable": "hc",
@@ -266,6 +268,7 @@ class ConfigManager:
             agent=agent,
             herdr=herdr,
             timeout_seconds=timeout_seconds,
+            auto_approve=bool(role_settings.get("auto_approve", False)),
         )
 
     @staticmethod
@@ -321,6 +324,13 @@ class ConfigManager:
         if agent is not None and not isinstance(agent, str):
             raise ConfigValidationError(
                 f"Role '{role_name}': 'agent' must be a string, got {type(agent).__name__}"
+            )
+
+        auto_approve = settings.get("auto_approve")
+        if auto_approve is not None and not isinstance(auto_approve, bool):
+            raise ConfigValidationError(
+                f"Role '{role_name}': 'auto_approve' must be a bool, "
+                f"got {type(auto_approve).__name__}"
             )
 
         runtime = settings.get("runtime")

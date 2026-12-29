@@ -54,9 +54,12 @@ class LocalCLIDelegator:
         self,
         timeout_seconds: float = 300.0,
         executables: Mapping[str, str] | None = None,
+        *,
+        auto_approve: bool = False,
     ) -> None:
         self._validate_timeout_seconds(timeout_seconds)
         self.timeout_seconds = timeout_seconds
+        self.auto_approve = bool(auto_approve)
         self._executables = dict(executables or {})
         self.last_artifact_path: Path | None = None
         self.last_step_count: int | None = None
@@ -110,6 +113,8 @@ class LocalCLIDelegator:
                 "stream-json",
                 "--disable-slash-commands",
             ]
+            if self.auto_approve:
+                command.append("--dangerously-skip-permissions")
         else:
             command = [executable, "run"]
 
