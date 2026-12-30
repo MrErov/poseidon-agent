@@ -459,7 +459,7 @@ def test_t4_clirunner_driver_loop_obeys_skill_contract(
     assert p_p2["phase"] == "2"
     assert p_p2["verdict"] is None
     assert p_p2["spec_status"] == "implemented"
-    assert p_p2["next_action"] == "run:3"
+    assert p_p2["next_action"] == "run:4"
 
     # Step 7: Phase 2 executor-failed -> static detail on stdout, diagnostics on stderr
     spec.write_text(

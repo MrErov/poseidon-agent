@@ -11,11 +11,12 @@ import json
 import os
 import stat
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 from poseidon.exceptions import GateError, PoseidonError
+from poseidon.goldfish_contract import has_observation_section
 from poseidon.spec_state_machine import SpecStateMachine, verify_audit_evidence
 
 SCHEMA_VERSION = 1
@@ -43,10 +44,12 @@ class SpecInfo:
     audit_rounds: int
     drift: str
     audit_evidence: Literal["ok", "missing", "invalid"]
+    has_observation: InitVar[bool] = True
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, has_observation: bool = True) -> None:
         if self.audit_evidence not in {"ok", "missing", "invalid"}:
             raise ValueError("invalid audit_evidence")
+        object.__setattr__(self, "has_observation", bool(has_observation))
 
 
 @dataclass(frozen=True)
@@ -168,6 +171,7 @@ def collect_spec_info(spec_path: Path, root: Path) -> SpecInfo:
     audit_rounds = _audit_round_count(root, spec_name)
     if unreadable:
         drift = "unknown"
+        has_observation = True
     else:
         fields = _read_fields(state_machine, spec_path)
         drift = (
@@ -175,6 +179,12 @@ def collect_spec_info(spec_path: Path, root: Path) -> SpecInfo:
             if fields is not None
             else "pending"
         )
+        try:
+            has_observation = has_observation_section(
+                spec_path.read_text(encoding="utf-8")
+            )
+        except (OSError, UnicodeError):
+            has_observation = True
     audit_evidence = _audit_evidence(spec_path, root)
 
     try:
@@ -187,6 +197,7 @@ def collect_spec_info(spec_path: Path, root: Path) -> SpecInfo:
         audit_rounds=audit_rounds,
         drift=drift,
         audit_evidence=audit_evidence,
+        has_observation=has_observation,
     )
 
 
@@ -255,7 +266,7 @@ def spec_status_entry(info: SpecInfo) -> dict[str, Any]:
     elif status in {"audited", "approved"}:
         next_action = "run:2"
     elif status == "implemented":
-        next_action = "run:3"
+        next_action = "run:3" if info.has_observation else "run:4"
     elif status == "observed":
         next_action = "run:4"
     else:

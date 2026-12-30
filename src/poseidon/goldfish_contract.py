@@ -16,6 +16,8 @@ from poseidon.types import _split_frontmatter
 
 __all__ = [
     "CONTEXT_DOC_PATTERN",
+    "has_observation_section",
+    "probe_spec_preflight",
     "validate_goldfish_report",
     "validate_spec_for_goldfish",
 ]
@@ -529,3 +531,119 @@ def validate_goldfish_report(
         _validate_overrides(body_lines, blocking)
         return
     _report_fail("incoherent effective_verdict")
+
+
+_SECTION6_HEADING_RE = re.compile(r"^## 6\. \[[MO]\](?:\s+.*)?$")
+_ANY_H2_RE = re.compile(r"^##\s+")
+_SUBHEADING_RE = re.compile(r"^#{3,6}\s+")
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_OBS_PLACEHOLDERS = frozenset({"none", "n/a", "na", "tbd"})
+_MAX_WRITE_SCOPE_WARNING = 10
+
+
+def has_observation_section(spec_content: str) -> bool:
+    """Return True iff Section 6 (ODD) has at least one substantive non-placeholder line."""
+    loaded = _load_frontmatter(spec_content)
+    body = _body_after_frontmatter(loaded[1]) if loaded is not None else spec_content
+
+    in_fence = False
+    in_section6 = False
+    section_lines: list[str] = []
+    for line in body.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            if in_section6:
+                section_lines.append(line)
+            continue
+        if not in_fence:
+            if not in_section6:
+                if _SECTION6_HEADING_RE.match(line):
+                    in_section6 = True
+                continue
+            if _ANY_H2_RE.match(line):
+                break
+        if in_section6:
+            section_lines.append(line)
+
+    if not in_section6:
+        return False
+
+    cleaned_block = _HTML_COMMENT_RE.sub("", "\n".join(section_lines))
+    for line in cleaned_block.splitlines():
+        raw = line.strip()
+        if not raw or _SUBHEADING_RE.match(raw):
+            continue
+        normalized = raw.lstrip("-*> \t").rstrip(". \t").lower()
+        if normalized and normalized not in _OBS_PLACEHOLDERS:
+            return True
+    return False
+
+
+def probe_spec_preflight(
+    spec_path: Path,
+    *,
+    root: Path,
+    today: date | None = None,
+) -> tuple[list[str], list[str]]:
+    """Run read-only offline Goldfish/scope/test-command/pipe preflight checks."""
+    from poseidon.scope_gate import parse_write_scope
+    from poseidon.tdd_evidence import parse_test_command
+
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    try:
+        text = spec_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        return ([f"could not read spec {spec_path}: {exc}"], warnings)
+
+    check_date = today if today is not None else date.today()
+    try:
+        validate_spec_for_goldfish(text, root=root, today=check_date)
+    except InputValidationError as exc:
+        errors.append(str(exc))
+
+    try:
+        patterns = parse_write_scope(spec_path)
+    except InputValidationError as exc:
+        errors.append(str(exc))
+    else:
+        if len(patterns) > _MAX_WRITE_SCOPE_WARNING:
+            warnings.append(
+                f"write_scope has {len(patterns)} entries (>{_MAX_WRITE_SCOPE_WARNING}); "
+                "consider splitting the spec"
+            )
+
+    try:
+        cmd = parse_test_command(spec_path)
+    except InputValidationError as exc:
+        errors.append(str(exc))
+    else:
+        if cmd is None:
+            warnings.append("test_command is omitted in frontmatter")
+
+    lines = text.splitlines()
+    start_idx = 0
+    if lines and lines[0].strip() == "---":
+        for idx in range(1, len(lines)):
+            if lines[idx].strip() == "---":
+                start_idx = idx + 1
+                break
+
+    in_fence = False
+    for line_no in range(start_idx + 1, len(lines) + 1):
+        line = lines[line_no - 1]
+        stripped = line.lstrip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence or stripped.startswith("|"):
+            continue
+        if "|" in line:
+            warnings.append(
+                f"raw pipe character found outside Markdown tables (line {line_no}); "
+                "prefer commas or 'or' for Goldfish tables"
+            )
+
+    return errors, warnings

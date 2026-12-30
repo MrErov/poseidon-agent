@@ -203,8 +203,16 @@ def test_t2_observe_verdicts_overwrite_frontmatter_status_and_jsonl(
     monkeypatch.setenv("POSEIDON_LOG_JSON", "1")
     monkeypatch.setattr(poseidon_utils, "_LOG_FILE", None)
 
-    # 1. implemented spec + mixed-case/whitespace "failed" + YAML-special actor + omitted notes
+    # 1. implemented spec (with Section 6 ODD) + mixed-case "failed" + YAML-special actor
     spec_impl = _setup_audited_spec(tmp_path, name="US-950-obs", status="implemented")
+    spec_impl.write_text(
+        spec_impl.read_text(encoding="utf-8").replace(
+            "## 7. [M]",
+            "## 6. [O] Observation Notes\n\n- Manual verification required.\n\n## 7. [M]",
+            1,
+        ),
+        encoding="utf-8",
+    )
     before_keys = set(_parse_frontmatter(spec_impl.read_text(encoding="utf-8"))[0].keys())
 
     res_fail = cli.invoke(

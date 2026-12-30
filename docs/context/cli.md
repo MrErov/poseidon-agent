@@ -13,7 +13,7 @@ Typer CLI exposing Poseidon phase orchestration, config, MCP sync/stdio, model c
 ## Public interface
 - `poseidon` — Typer entry point (`src/poseidon/main.py:app`)
 - `poseidon run` — Run a phase (`--phase`, `--spec`, `--context`, `--role`, `--executor`, `--model`, `--resume`, `-i/--interactive`, `--verify-only` [US-055 zero-LLM Phase 2 TDD gate], `--json` [US-047 schema-v1 JSON via `run_output.py`, Rich/errors to `stderr`], `--force`, `--approved-by`, `--override-reason`, `--scope-gate`, `--test-command`, `--allow-unverified-tdd`)
-- `poseidon audit` — Non-interactive Phase 1b blind audit (`--spec`, `--executor`, `--model`, `--role`, `--herdr-agent`, `--debug`, `--force`, `--approved-by`, `--override-reason`, `--json`; US-048: confined-spec pre-check, 19-key JSON)
+- `poseidon audit` — Phase 1b audit (`--spec`, `--executor`, `--model`, `--role`, `--herdr-agent`, `--debug`, `--force`, `--approved-by`, `--override-reason`, `--preflight` [US-056 offline probe], `--json`; US-048: 19-key JSON)
 - `poseidon approve` / `poseidon observe` — Offline human-Navigator decisions via `human_decisions.py` (US-050: `audited->approved`, `approved|implemented->observed` + `.observation.md`, 16-key `--json`, exit `0`/`1`/`2`)
 - `poseidon status [--json] [--spec PATH]` — Phases, default role, `status · audits=N/3 · drift=verdict · audit=ok|missing|invalid`, `jsonl/traces/metrics` flags; `--json` emits schema-v1 harness contract (`next_action`, `gate`, `blockers`, `requires_navigator_approval`, exit `0`/`2`)
 - `poseidon demo` / `poseidon tui` — Offline gate walkthrough / Textual TUI
@@ -49,4 +49,4 @@ Typer CLI exposing Poseidon phase orchestration, config, MCP sync/stdio, model c
 - `lens replay` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)`; `build.spec` mirrors `provision.SKILL_FILES` + `driver_skill_datas`; driver skill: `skills/poseidon-harness-driver/SKILL.md` (US-049, US-051)
 
 ## Last updated
-2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046..049) · 2026-12-26 (US-050..053) · 2026-12-29 (US-054/US-055)
+2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046..049) · 2026-12-26 (US-050..053) · 2026-12-30 (US-054..056)

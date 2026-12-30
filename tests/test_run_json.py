@@ -458,7 +458,7 @@ def test_t2_phase_2_tdd_phase_3_odd_and_phase_4_drift_verdicts(
     assert p2["phase"] == "2"
     assert p2["spec_status"] == "implemented"
     assert p2["verdict"] is None
-    assert p2["next_action"] == "run:3"
+    assert p2["next_action"] == "run:4"
     assert p2["artifacts"] == ["specs/US-047-flow.tdd.1.md"]
 
     # Phase 2 WITH evidence_mode: warn + passing test_command -> includes tdd evidence JSON

@@ -66,7 +66,7 @@ Read-only inspection of workspace phases, observability flags (never endpoint va
 | `draft` | any | `>= 3` | `run:1b` | `["audit-limit-reached"]` | `blocked` | `true` |
 | `audited` | `ok` | any | `run:2` | `[]` | `pass` | `true` |
 | `approved` | `ok` | any | `run:2` | `[]` | `pass` | `false` |
-| `implemented` | `ok` | any | `run:3` | `[]` | `pass` | `false` |
+| `implemented` | `ok` | any | `run:3` (with §6) / `run:4` (without §6) | `[]` | `pass` | `false` |
 | `observed` | `ok` | any | `run:4` | `[]` | `pass` | `false` |
 | `audited\|approved\|implemented\|observed` | `missing\|invalid` | `< 3` | `run:1b` | `["audit-evidence-<state>"]` | `blocked` | `false` |
 | `audited\|approved\|implemented\|observed` | `missing\|invalid` | `>= 3` | `run:1b` | `["audit-evidence-<state>", "audit-limit-reached"]` | `blocked` | `true` |
@@ -155,7 +155,8 @@ Strictly non-interactive execution of any phase (`0`, `1a`, `1b`, `2`, `3`, `4`,
 
 First-class non-interactive entry point for Phase 1b (`goldfish`) blind specification audits. Never calls `questionary` or the interactive wizard, and does not expose `--phase`, `--context`, `--resume`, `-i`/`--interactive`, `--scope-gate`, `--test-command`, or `--allow-unverified-tdd` (passing any disallowed flag fails natively via Click/Typer with empty `stdout`, Typer error on `stderr`, and `exit 2`).
 
-- **Allowed options:** `--spec`, `--executor`, `--model`, `--role`, `--herdr-agent`, `--debug/--no-debug`, `--force`, `--approved-by`, `--override-reason`, `--json`.
+- **Allowed options:** `--spec`, `--executor`, `--model`, `--role`, `--herdr-agent`, `--debug/--no-debug`, `--force`, `--approved-by`, `--override-reason`, `--preflight`, `--json`.
+- **Offline probe (`--preflight`, `US-056`):** runs `probe_spec_preflight` read-only with zero LLM calls, zero `ConfigManager`/`PhaseRunner` invocations, and zero audit rounds (`--preflight --force` fails first with `exit 2` `"--preflight cannot be combined with --force"`). Emits exit `0` (`ok: true`, warnings on `stderr` under `--json`) or exit `1` (`invalid-input`, sanitized `detail`).
 - **Spec & confinement pre-checks (before `load_dotenv`/`ConfigManager`/`PhaseRunner`):** auto-detects `--spec` only when `specs/` contains exactly one `*.spec.md`; both explicit `--spec` and the unique auto-detected candidate must pass `resolve_confined_spec(candidate, root)`. Invalid CLI `--executor`, blank `--spec`, missing `--spec` with `0` or `> 1` specs, or unconfined/missing/symlinked specs fail closed with `exit 2` (in `--json`: canonical 19-key envelope with `error: "invalid-arguments"`, `phase: "1b"`, `executor: null`, `model: null`, `spec: null`, `run_id: null`, `duration_seconds: 0.0`, `usage: null`, `artifacts: []`, empty `stderr`).
 - **JSON contract (`--json`):** reuses the exact 19-key `schema_version: 1` canonical envelope from `poseidon run --json` (`phase: "1b"`), with identical exit codes (`0` for `audited`/`rejected`, `1` for post-precheck runtime/domain/executor errors, `2` for `invalid-arguments`/`config-invalid`) and `stderr` routing for Rich/Markdown/`--debug`/executor diagnostics.
 

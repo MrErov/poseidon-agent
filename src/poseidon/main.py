@@ -1510,6 +1510,16 @@ def audit_command(
             help="Reason recorded for a Goldfish audit-limit override.",
         ),
     ] = None,
+    preflight: Annotated[
+        bool,
+        typer.Option(
+            "--preflight",
+            help=(
+                "Run offline deterministic spec preflight checks without "
+                "invoking an LLM or consuming an audit round."
+            ),
+        ),
+    ] = False,
     json_output: Annotated[
         bool,
         typer.Option(
@@ -1553,6 +1563,10 @@ def audit_command(
         raise typer.Exit(code=2)
 
     # Strict pre-checks BEFORE load_dotenv, ConfigManager, auto-detect, or PhaseRunner.
+    if preflight and force:
+        _fail_invalid_args("--preflight cannot be combined with --force")
+        return
+
     if executor is not None and executor.strip().lower() not in VALID_EXECUTORS:
         _fail_invalid_args("invalid --executor value")
         return
@@ -1573,9 +1587,84 @@ def audit_command(
     else:
         candidate_str = spec
 
-    _, spec_err = resolve_confined_spec(candidate_str, root)
-    if spec_err is not None:
-        _fail_invalid_args(build_status_error_payload(spec_err)["detail"])
+    resolved_spec, spec_err = resolve_confined_spec(candidate_str, root)
+    if spec_err is not None or resolved_spec is None:
+        _fail_invalid_args(build_status_error_payload(spec_err or "spec-not-found")["detail"])
+        return
+
+    if preflight:
+        from poseidon.goldfish_contract import probe_spec_preflight
+        from poseidon.run_output import sanitize_run_detail
+
+        started = time.monotonic()
+        errors, warnings = probe_spec_preflight(resolved_spec, root=root)
+        elapsed = round(max(0.0, time.monotonic() - started), 3)
+        spec_rel = resolved_spec.relative_to(root).as_posix()
+        if json_output:
+            for warning in warnings:
+                error_console.print(f"Warning: {escape(warning)}")
+            if errors:
+                _emit_run_json_and_exit(
+                    build_run_payload(
+                        ok=False,
+                        exit_code=1,
+                        phase="1b",
+                        executor=None,
+                        model=None,
+                        spec=spec_rel,
+                        spec_status=None,
+                        verdict=None,
+                        gate="blocked",
+                        next_action="none",
+                        blockers=[],
+                        requires_navigator_approval=False,
+                        artifacts=[],
+                        run_id=None,
+                        duration_seconds=elapsed,
+                        usage=None,
+                        error="invalid-input",
+                        detail=sanitize_run_detail("; ".join(errors)),
+                    )
+                )
+                return
+            spec_status, gate, next_action, blockers, requires_nav = (
+                _post_run_spec_state(spec_rel, root)
+            )
+            _emit_run_json_and_exit(
+                build_run_payload(
+                    ok=True,
+                    exit_code=0,
+                    phase="1b",
+                    executor=None,
+                    model=None,
+                    spec=spec_rel,
+                    spec_status=spec_status,
+                    verdict=None,
+                    gate=gate,
+                    next_action=next_action,
+                    blockers=blockers,
+                    requires_navigator_approval=requires_nav,
+                    artifacts=[],
+                    run_id=None,
+                    duration_seconds=elapsed,
+                    usage=None,
+                    error=None,
+                    detail=None,
+                )
+            )
+            return
+
+        if errors:
+            for err in errors:
+                error_console.print(f"[bold red]Error:[/bold red] {escape(err)}")
+            for warning in warnings:
+                error_console.print(f"[yellow]Warning:[/yellow] {escape(warning)}")
+            raise typer.Exit(code=1)
+
+        out_console = Console()
+        out_console.print(f"Preflight OK: {spec_rel}", markup=False)
+        for warning in warnings:
+            out_console.print(f"Warning: {warning}", markup=False)
         return
 
     if json_output:
