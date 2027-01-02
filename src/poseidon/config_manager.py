@@ -717,7 +717,9 @@ MINIMAL_EXECUTORS: tuple[str, ...] = (
 )
 
 
-def create_minimal_config(executor: str) -> dict[str, Any]:
+def create_minimal_config(
+    executor: str, *, strict: bool = False
+) -> dict[str, Any]:
     """Build a minimal valid config mapping without Herdr or optional blocks."""
     normalized = executor.strip().lower()
     if normalized not in MINIMAL_EXECUTORS:
@@ -725,7 +727,7 @@ def create_minimal_config(executor: str) -> dict[str, Any]:
         raise ConfigValidationError(
             f"Unsupported executor '{executor}' for --minimal. Valid: {allowed}"
         )
-    return {
+    config: dict[str, Any] = {
         "version": 2,
         "default_role": ConfigManager.DEFAULT_ROLE,
         "roles": {
@@ -734,6 +736,10 @@ def create_minimal_config(executor: str) -> dict[str, Any]:
         },
         "phase_roles": dict(_DEFAULT_PHASE_ROLES),
     }
+    if strict:
+        config["scope_gate"] = "enforce"
+        config["evidence_mode"] = "enforce"
+    return config
 
 
 def create_default_config(

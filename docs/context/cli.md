@@ -19,7 +19,7 @@ Typer CLI exposing Poseidon phase orchestration, config, MCP sync/stdio, model c
 - `poseidon demo` / `poseidon tui` — Offline gate walkthrough / Textual TUI
 - `poseidon doctor [--strict] [--security]` — Offline env (US-046 `resolve_effective_skill` for 6 canonical skills), hygiene, and trust-boundary checks
 - `poseidon clean [--apply]` — Archive superseded audits and root scratch files to `.poseidon/archive/`
-- `poseidon config init [--global] [--minimal --executor <cli>] [--path PATH] [--force]` / `poseidon mcp list|sync` / `poseidon mcp serve [--workspace PATH]` — US-046/US-054 config / MCP sync & US-052 stdio server
+- `poseidon config init [--global] [--strict] [--minimal --executor <cli>] [--path PATH] [--force]` / `poseidon mcp list|sync` / `poseidon mcp serve [--workspace PATH]` — US-046/US-054/US-057 config & US-052 stdio server
 - `poseidon models list|check [--json] [--agents-dir PATH]` — Role routing and `opencode models` catalog check (exit 0/1/2)
 - `poseidon checks verify <spec> [--manifest PATH] [--json]` — Declarative `.checks.yaml` sidecar verification (exit 0/1/2)
 - `poseidon workspace init|export [--force]|check` — Opt-in ICM/Obsidian mirror outside repo
@@ -49,4 +49,4 @@ Typer CLI exposing Poseidon phase orchestration, config, MCP sync/stdio, model c
 - `lens replay` uses `read_manifest(..., historical=True)` and `verify_checks(..., include_manifest_check=False)`; `build.spec` mirrors `provision.SKILL_FILES` + `driver_skill_datas`; driver skill: `skills/poseidon-harness-driver/SKILL.md` (US-049, US-051)
 
 ## Last updated
-2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046..049) · 2026-12-26 (US-050..053) · 2026-12-30 (US-054..056)
+2026-12-24 (US-042) · 2026-12-24 (US-044) · 2026-12-25 (US-046..049) · 2026-12-26 (US-050..053) · 2027-01-02 (US-054..057)

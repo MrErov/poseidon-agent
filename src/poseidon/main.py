@@ -476,6 +476,16 @@ def config_init(
             ),
         ),
     ] = False,
+    strict: Annotated[
+        bool,
+        typer.Option(
+            "--strict",
+            help=(
+                "Enable scope_gate: enforce and evidence_mode: enforce "
+                "in the generated config.yaml."
+            ),
+        ),
+    ] = False,
 ) -> None:
     """Create config.yaml by choosing an executor and, if needed, models."""
     _configure_utf8_output()
@@ -526,7 +536,7 @@ def config_init(
 
     if minimal and executor is not None:
         try:
-            config = create_minimal_config(executor)
+            config = create_minimal_config(executor, strict=strict)
         except ConfigValidationError as exc:
             error_console.print(
                 f"[bold red]Error:[/bold red] {escape(str(exc))}"
@@ -612,6 +622,11 @@ def config_init(
             console.print(
                 f"\n[green]✅ Minimal config.yaml created at "
                 f"{_display_path(saved)} and specs/ ready at {_display_path(specs_dir)}.[/green]"
+            )
+        if strict:
+            console.print(
+                "Strict gates enabled: scope_gate=enforce, evidence_mode=enforce.",
+                markup=False,
             )
         if normalized_executor == "api":
             console.print(
@@ -702,6 +717,10 @@ def config_init(
         for role, settings in config["roles"].items():
             table.add_row(role, settings["executor"], "(CLI default)")
 
+    if strict:
+        config["scope_gate"] = "enforce"
+        config["evidence_mode"] = "enforce"
+
     try:
         saved = save_config(config, target)
     except OSError as exc:
@@ -716,6 +735,11 @@ def config_init(
         f"\n[green]✅ config.yaml created successfully at "
         f"{_display_path(saved)}![/green]"
     )
+    if strict:
+        console.print(
+            "Strict gates enabled: scope_gate=enforce, evidence_mode=enforce.",
+            markup=False,
+        )
 
     if executor == "api":
         console.print(

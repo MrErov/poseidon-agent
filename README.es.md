@@ -98,9 +98,9 @@ uv tool install "poseidon-agent[api]"
 # 2. Pruebe la compuerta offline: sin config, sin red, sin clave API
 poseidon demo
 
-# 3a. Configuración mínima para CLI local (crea config.yaml + specs/; usa skills empaquetadas)
+# 3a. Configuración mínima para CLI local (crea config.yaml + specs/; agregue --strict para compuertas en enforce o --global para ~/.poseidon/config.yaml)
 cd path/to/your-project
-poseidon config init --minimal --executor claude-code   # o codex, opencode, antigravity, api
+poseidon config init --minimal --executor claude-code --strict   # o codex, opencode, antigravity, api
 poseidon doctor
 
 # 3b. O configuración completa local para OpenCode / `api` (crea config.yaml, opencode.json, .meta-skills/)
@@ -150,11 +150,11 @@ Solo el frontmatter YAML fija un veredicto; el texto libre que dice `"approved"`
 ### Qué impone el motor
 
 - **Veredictos en frontmatter y artefactos atómicos.** Las specs y los reportes de auditoría, TDD, observación y drift se escriben en `specs/` de forma atómica. Los veredictos se leen del frontmatter YAML, no de stdout.
-- **Controles opt-in de alcance y evidencia TDD.** `scope_gate` (`off|observe|enforce`, por defecto `off`) toma una instantánea del workspace alrededor de una fase y puede bloquear cambios fuera de alcance; `evidence_mode` (`off|warn|enforce`, por defecto `off`) puede ejecutar un comando de test declarado y registrar evidencia TDD verificable. Ambos son opt-in y no cambian las configuraciones existentes.
+- **Controles opt-in de alcance y evidencia TDD (o `--strict` desde el día uno).** `scope_gate` (`off|observe|enforce`, por defecto `off`) toma una instantánea del workspace alrededor de una fase y puede bloquear cambios fuera de alcance; `evidence_mode` (`off|warn|enforce`, por defecto `off`) ejecuta un comando de test declarado y registra evidencia TDD verificable. Pase `--strict` a `poseidon config init` para activar ambos en `enforce` desde el día uno; `poseidon run --phase 2 --verify-only` siempre impone `evidence_mode` sin levantar un segundo LLM.
 - **Memoria de prompt fresca y pre-carga determinista.** Cada ejecución arma una nueva lista de mensajes, y la auditoría ciega se ejecuta sin historial de chat previo. Si se omite `--context`, la Fase 1b pre-carga `audit_round` y los docs de contexto referenciados, y la Fase 4 pre-carga `drift_round`, el reporte de auditoría y un inventario acotado de `write_scope`. Esto es aislamiento de contexto, no un sandbox del sistema operativo.
 - **Seis backends de ejecutor y recuperación ante timeouts.** Soporta `claude-code` (`claude`), `codex`, `opencode`, `antigravity` (`agy` con `stream-json` y `--disable-slash-commands`), `api` (LiteLLM) y `herdr` (`hc`). Los timeouts de CLI locales se configuran con `cli_timeout_seconds` / `timeout_seconds` por rol, y los artefactos válidos recién escritos se adoptan fail-closed tras timeout (`artifact_adopted_after_timeout`). Vea [Ejecutores](docs/es/executors.md).
 - **Observabilidad y políticas opt-in.** Los logs JSONL, las trazas CLI redactadas (`POSEIDON_TRACE=1`), las trazas/métricas OTLP y las alertas de terminal son opcionales. Las políticas usan `policy_mode: observe` por defecto (aviso); `policy_mode: enforce` bloquea reglas deny coincidentes. La exportación es best-effort y nunca cambia el resultado de la fase.
-- **Harnesses externos, MCP read-only y compuerta de CI *(en `main`, post-`v4.8.0`)*.** Contratos JSON schema v1 (`poseidon status --json`, `poseidon audit --json`, `poseidon run --json`), compuertas humanas offline (`poseidon approve`, `poseidon observe`), skill de driver empaquetada (`poseidon skill print`), servidor MCP stdio de solo lectura sin dependencias nuevas (`poseidon mcp serve`, sin exponer `approve`/`observe`) y compuerta offline para PRs/CI (`poseidon ci check --json`). Vea el [Contrato de harness](docs/harness-contract.md) (en inglés).
+- **Harnesses externos, compuertas rápidas sin LLM, MCP read-only y compuerta de CI *(en `main`, post-`v4.8.0`)*.** Contratos JSON schema v1 (`poseidon status --json`, `poseidon audit --json`, `poseidon run --json`), probe offline `poseidon audit --preflight` (0 LLM, 0 rondas), compuerta sin LLM `poseidon run --phase 2 --verify-only` (ejecuta `test_command` y pasa a `status: implemented` en sesión sin un LLM anidado), salto automático de Fase 3 a `next_action: "run:4"` cuando una spec `implemented` omite la Sección 6, compuertas humanas offline (`poseidon approve`, `poseidon observe`), skill driver empaquetada (`poseidon skill print`), servidor MCP stdio de solo lectura (`poseidon mcp serve`) y compuerta offline para PRs/CI (`poseidon ci check --json`). Vea el [Contrato de harness](docs/harness-contract.md) (en inglés).
 - **El mismo motor en la terminal.** `poseidon tui` abre la interfaz Textual, y un espejo de workspace opcional exporta artefactos a ICM u Obsidian.
 
 Para profundizar, vea la [guía de arquitectura](docs/es/architecture.md), la [guía de observabilidad](docs/es/observability.md) y la [guía del espejo de workspace](docs/es/workspace.md).
@@ -187,6 +187,7 @@ Para profundizar, vea la [guía de arquitectura](docs/es/architecture.md), la [g
 | [Espejo de workspace](docs/es/workspace.md) | Exportación opcional a ICM / Obsidian |
 | [Arquitectura](docs/es/architecture.md) | Fases, modelo de memoria, artefactos, máquina de estados |
 | [Protocolo Keel Nav](https://github.com/MrErov/keel-nav) | Metodología detrás de las plantillas |
+| [Idea Gatekeeper](https://github.com/MrErov/idea-gatekeeper) | Skill Markdown opcional e independiente previa a Fase 0/1a para validar una idea antes de escribir specs (sin acoplamiento al runtime de Poseidon) |
 | [Changelog](CHANGELOG.md) | Historial de versiones |
 
 <div align="right"><sub><a href="#top">Volver arriba ↑</a></sub></div>
